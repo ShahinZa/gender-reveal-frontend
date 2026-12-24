@@ -24,6 +24,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   ShieldCheckIcon,
+  ReplayIcon,
 } from '../components/Icons';
 import authService from '../api/authService';
 import genderService from '../api/genderService';
@@ -75,6 +76,7 @@ function Dashboard() {
   const [hostError, setHostError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [showInlineSchedule, setShowInlineSchedule] = useState(false);
+  const [showVoteResults, setShowVoteResults] = useState(false);
 
   // Copy / QR / Feedback state
   const [copied, setCopied] = useState(null);
@@ -633,7 +635,7 @@ function Dashboard() {
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label htmlFor="inline-schedule-date" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
                         Date
@@ -1116,12 +1118,21 @@ function Dashboard() {
                   Guests never need an account. Share your private reveal link or ready-made invite.
                 </p>
               </div>
-              {totalVotes > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-3 py-1 text-xs font-semibold text-indigo-800 dark:text-indigo-200 tabular-nums">
+              {totalVotes > 0 && revealState.votingEnabled !== false && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showVoteResults;
+                    setShowVoteResults(next);
+                    if (next) handleRefresh();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-950/90 border border-indigo-200 dark:border-indigo-800/80 px-3 py-1 text-xs font-semibold text-indigo-800 dark:text-indigo-200 tabular-nums transition-colors"
+                >
                   <PollIcon className="w-3.5 h-3.5" />
-                  {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'} ({status.votes.boy}B · {status.votes.girl}G
-                  {status.votes.mixed ? ` · ${status.votes.mixed}M` : ''})
-                </span>
+                  <span>
+                    {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'}
+                  </span>
+                </button>
               )}
             </div>
 
@@ -1320,6 +1331,182 @@ function Dashboard() {
             )}
           </div>
         </section>
+
+        {/* Optional Collapsible Guest Voting Results Card */}
+        {revealState.votingEnabled !== false && (() => {
+          const votesData = status?.votes || { boy: 0, girl: 0, mixed: 0, total: 0 };
+          const babyCount = revealState.babyCount || 1;
+          const showMixed = babyCount >= 2 || (votesData.mixed || 0) > 0;
+          const voteRows = showMixed
+            ? [
+                {
+                  id: 'boy',
+                  label: babyCount === 2 ? 'Twin Boys' : 'All Boys',
+                  count: votesData.boy || 0,
+                  bar: 'bg-sky-500',
+                  card: 'bg-sky-50/75 dark:bg-sky-950/40 border-sky-200/80 dark:border-sky-800/70',
+                  icon: 'bg-sky-100 dark:bg-sky-900/70 text-sky-700 dark:text-sky-300',
+                  pctText: 'text-sky-800 dark:text-sky-200',
+                },
+                {
+                  id: 'mixed',
+                  label: 'Boy & Girl',
+                  count: votesData.mixed || 0,
+                  bar: 'bg-purple-500',
+                  card: 'bg-purple-50/75 dark:bg-purple-950/40 border-purple-200/80 dark:border-purple-800/70',
+                  icon: 'bg-purple-100 dark:bg-purple-900/70 text-purple-700 dark:text-purple-300',
+                  pctText: 'text-purple-800 dark:text-purple-200',
+                },
+                {
+                  id: 'girl',
+                  label: babyCount === 2 ? 'Twin Girls' : 'All Girls',
+                  count: votesData.girl || 0,
+                  bar: 'bg-pink-500',
+                  card: 'bg-pink-50/75 dark:bg-pink-950/40 border-pink-200/80 dark:border-pink-800/70',
+                  icon: 'bg-pink-100 dark:bg-pink-900/70 text-pink-700 dark:text-pink-300',
+                  pctText: 'text-pink-800 dark:text-pink-200',
+                },
+              ]
+            : [
+                {
+                  id: 'boy',
+                  label: 'Team Boy',
+                  count: votesData.boy || 0,
+                  bar: 'bg-sky-500',
+                  card: 'bg-sky-50/75 dark:bg-sky-950/40 border-sky-200/80 dark:border-sky-800/70',
+                  icon: 'bg-sky-100 dark:bg-sky-900/70 text-sky-700 dark:text-sky-300',
+                  pctText: 'text-sky-800 dark:text-sky-200',
+                },
+                {
+                  id: 'girl',
+                  label: 'Team Girl',
+                  count: votesData.girl || 0,
+                  bar: 'bg-pink-500',
+                  card: 'bg-pink-50/75 dark:bg-pink-950/40 border-pink-200/80 dark:border-pink-800/70',
+                  icon: 'bg-pink-100 dark:bg-pink-900/70 text-pink-700 dark:text-pink-300',
+                  pctText: 'text-pink-800 dark:text-pink-200',
+                },
+              ];
+
+          return (
+            <section id="guest-voting-results" className="studio-card overflow-hidden mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showVoteResults;
+                  setShowVoteResults(next);
+                  if (next) handleRefresh();
+                }}
+                aria-expanded={showVoteResults}
+                aria-controls="guest-voting-results-panel"
+                className="w-full flex items-center justify-between gap-3 p-5 sm:p-6 hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-100 dark:border-indigo-800/70 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                    <PollIcon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-slate-900 dark:text-white font-bold text-base">Guest Voting Results</h2>
+                    <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
+                      {totalVotes > 0
+                        ? `${totalVotes} ${totalVotes === 1 ? 'guess' : 'guesses'} cast so far. Tap to ${showVoteResults ? 'hide' : 'view'} the breakdown.`
+                        : 'See Team Boy vs. Team Girl guesses from your guests anytime.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="hidden sm:inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {showVoteResults ? 'Hide results' : 'View results'}
+                  </span>
+                  <svg
+                    className={`w-5 h-5 text-slate-400 dark:text-slate-500 transition-transform ${showVoteResults ? 'rotate-180' : ''}`}
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </button>
+
+              {showVoteResults && (
+                <div
+                  id="guest-voting-results-panel"
+                  className="px-5 sm:px-6 pb-6 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-4 animate-fade-in"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      One vote per device · Guests can switch until the reveal starts.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleRefresh}
+                      disabled={refreshing}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
+                    >
+                      <ReplayIcon className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                      <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+                    </button>
+                  </div>
+
+                  {totalVotes === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/50 p-6 text-center">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">No guest votes yet</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                        Share your guest reveal link above so friends and family can vote before the big moment.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className={`grid gap-3 ${voteRows.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
+                        {voteRows.map(row => {
+                          const pct = Math.round((row.count / totalVotes) * 100);
+                          return (
+                            <div key={row.id} className={`rounded-2xl border p-4 ${row.card}`}>
+                              <div className="flex items-center justify-between gap-2 mb-2.5">
+                                <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${row.icon}`}>
+                                  <GenderEmblemIcon gender={row.id} className="w-4 h-4" />
+                                </span>
+                                <span className={`font-display font-extrabold text-xl tabular-nums ${row.pctText}`}>
+                                  {pct}%
+                                </span>
+                              </div>
+                              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-tight">
+                                {row.label}
+                              </p>
+                              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                                {row.count} {row.count === 1 ? 'vote' : 'votes'}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="h-2.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden flex gap-0.5 p-0.5">
+                          {voteRows.map(row => {
+                            if (!row.count) return null;
+                            return (
+                              <div
+                                key={row.id}
+                                className={`${row.bar} rounded-full transition-all duration-500`}
+                                style={{ width: `${(row.count / totalVotes) * 100}%` }}
+                              />
+                            );
+                          })}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right tabular-nums">
+                          Total: {totalVotes} {totalVotes === 1 ? 'guest vote' : 'guest votes'}
+                        </p>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Safe Sample Previews */}
         <section className="studio-card p-5 sm:p-6 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

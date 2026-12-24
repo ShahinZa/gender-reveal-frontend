@@ -68,7 +68,7 @@ const TeamVoteWidget = ({
             <PollIcon className="w-3.5 h-3.5" />
           </span>
           <p className="text-white font-semibold text-sm tracking-tight">
-            {hasVoted ? 'Your guess is locked in' : 'Cast your guess'}
+            {hasVoted ? 'Your guess is in' : 'Cast your guess'}
           </p>
         </div>
         <span className="inline-flex items-center rounded-full bg-white/[0.08] border border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/65 tabular-nums">
@@ -86,15 +86,13 @@ const TeamVoteWidget = ({
             <button
               key={opt.id}
               type="button"
-              disabled={submitting || hasVoted}
+              disabled={submitting}
               aria-pressed={isSelected}
-              onClick={() => !hasVoted && onVote?.(opt.id)}
-              className={`relative rounded-2xl border px-3 py-3.5 text-center transition-all group ${
+              onClick={() => onVote?.(opt.id)}
+              className={`relative rounded-2xl border px-3 py-3.5 text-center transition-all group disabled:opacity-60 ${
                 isSelected
                   ? opt.active
-                  : hasVoted
-                    ? 'border-white/10 bg-white/[0.02] text-white/45 cursor-default'
-                    : 'border-white/12 bg-white/[0.04] text-white/85 hover:bg-white/[0.09] hover:border-white/25 disabled:opacity-60'
+                  : 'border-white/12 bg-white/[0.04] text-white/85 hover:bg-white/[0.09] hover:border-white/25'
               }`}
             >
               {isSelected && (
@@ -103,9 +101,7 @@ const TeamVoteWidget = ({
                 </span>
               )}
               <span
-                className={`mx-auto mb-2 w-10 h-10 rounded-xl border flex items-center justify-center transition-transform ${
-                  !hasVoted ? 'group-hover:scale-105' : ''
-                } ${opt.iconBg}`}
+                className={`mx-auto mb-2 w-10 h-10 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-105 ${opt.iconBg}`}
               >
                 <GenderEmblemIcon gender={opt.id} className="w-5 h-5" />
               </span>
@@ -135,13 +131,13 @@ const TeamVoteWidget = ({
             })}
           </div>
           {hasVoted ? (
-            <p className="inline-flex items-center justify-center gap-1.5 w-full text-[11px] text-emerald-300/90 mt-2.5">
+            <p className="inline-flex items-center justify-center gap-1.5 w-full text-[11px] text-emerald-300/90 mt-2.5 text-center">
               <ShieldCheckIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>Vote recorded. One vote per device to keep results fair.</span>
+              <span>One vote per device · Tap another option to switch before the reveal.</span>
             </p>
           ) : (
             <p className="text-[11px] text-white/45 mt-2.5 text-center">
-              One vote per device · Choose carefully before the reveal!
+              One vote per device · You can switch anytime before the reveal starts.
             </p>
           )}
         </div>

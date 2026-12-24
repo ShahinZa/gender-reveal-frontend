@@ -302,19 +302,19 @@ function Home() {
                 <button
                   type="button"
                   onClick={() => goCreate('known')}
-                  className="group text-left rounded-2xl bg-slate-900 dark:bg-gradient-to-br dark:from-indigo-600 dark:to-violet-600 text-white border border-transparent dark:border-indigo-400/30 p-4 sm:p-5 hover:bg-slate-800 dark:hover:from-indigo-500 dark:hover:to-violet-500 shadow-studio transition-all"
+                  className="group text-left rounded-2xl bg-gradient-to-br from-indigo-50 via-white to-violet-50/90 dark:from-indigo-600 dark:via-indigo-600 dark:to-violet-600 text-slate-900 dark:text-white border-2 border-indigo-200/90 dark:border-indigo-400/35 p-4 sm:p-5 hover:border-indigo-400 hover:shadow-studio-lg dark:hover:from-indigo-500 dark:hover:to-violet-500 shadow-studio transition-all"
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-300 dark:text-indigo-100">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-100">
                       <CalendarIcon className="w-3.5 h-3.5" />
                       Most Popular
                     </span>
-                    <span className="text-white/60 dark:text-white/80 group-hover:translate-x-0.5 transition-transform" aria-hidden="true">→</span>
+                    <span className="text-indigo-500 dark:text-white/85 group-hover:translate-x-0.5 transition-transform" aria-hidden="true">→</span>
                   </div>
-                  <span className="block font-display font-bold text-base mb-1">
+                  <span className="block font-display font-bold text-base text-slate-900 dark:text-white mb-1">
                     We already know
                   </span>
-                  <span className="block text-xs text-slate-300 dark:text-indigo-100/90 leading-relaxed">
+                  <span className="block text-xs text-slate-600 dark:text-indigo-100/90 leading-relaxed">
                     Pick Boy, Girl, or Twins &amp; schedule a live countdown party for guests.
                   </span>
                 </button>
@@ -356,45 +356,45 @@ function Home() {
               </div>
             </div>
 
-            {/* Interactive Dark Stage Demo Preview Card */}
+            {/* Interactive Demo Preview Card (Light Studio in Light Mode, Obsidian Glass in Dark Mode) */}
             <div id="try-reveal" className="lg:col-span-6 scroll-mt-20">
-              <div className="rounded-[28px] bg-[#0b1020] dark:bg-[#11192e] text-white p-6 sm:p-7 shadow-[0_28px_70px_-18px_rgba(15,23,42,0.5)] border border-slate-800/90 dark:border-indigo-500/30 relative overflow-hidden">
+              <div className="rounded-[28px] bg-white dark:bg-[#11192e] text-slate-900 dark:text-white p-6 sm:p-7 shadow-[0_24px_65px_-20px_rgba(79,70,229,0.18)] dark:shadow-[0_28px_70px_-18px_rgba(15,23,42,0.55)] border border-slate-200/90 dark:border-indigo-500/30 relative overflow-hidden transition-colors">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-24 -right-20 w-72 h-72 rounded-full bg-pink-500/20 blur-3xl"
+                  className="pointer-events-none absolute -top-24 -right-20 w-72 h-72 rounded-full bg-pink-400/15 dark:bg-pink-500/20 blur-3xl"
                 />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-sky-500/20 blur-3xl"
+                  className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-sky-400/15 dark:bg-sky-500/20 blur-3xl"
                 />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                  className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-indigo-400/35 dark:via-white/30 to-transparent"
                 />
 
                 <div className="relative z-10">
                   {/* Clear Demo Header Banner */}
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <span className="inline-flex items-center gap-2 rounded-full bg-indigo-500/20 border border-indigo-400/35 px-3 py-1 text-[11px] font-semibold text-indigo-100">
-                      <SparklesIcon className="w-3.5 h-3.5 text-amber-300" />
+                    <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 dark:bg-indigo-500/20 border border-indigo-200/80 dark:border-indigo-400/35 px-3 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-100">
+                      <SparklesIcon className="w-3.5 h-3.5 text-amber-500 dark:text-amber-300" />
                       Interactive Demo · No Sign-up Needed
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-300/90">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300/90">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
                       Sample guest view
                     </span>
                   </div>
-                  <p className="text-xs text-white/60 mb-4 leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-white/60 mb-4 leading-relaxed">
                     Test how your guests experience the live countdown, voting poll, and reveal animation before creating a free account.
                   </p>
 
                   {/* Live Ticking Scheduled Countdown Preview */}
-                  <div className="rounded-2xl bg-white/[0.06] border border-white/12 p-4 mb-4 backdrop-blur-md">
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/12 p-4 mb-4 backdrop-blur-md">
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <p className="text-xs font-semibold text-white/90 truncate">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white/90 truncate">
                         Our Little One’s Big Reveal
                       </p>
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-200/85 bg-white/[0.08] px-2 py-0.5 rounded-full shrink-0">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-200/85 bg-indigo-50 dark:bg-white/[0.08] border border-indigo-100 dark:border-transparent px-2 py-0.5 rounded-full shrink-0">
                         <ClockIcon className="w-3 h-3" />
                         Live Demo Clock
                       </span>
@@ -414,17 +414,19 @@ function Home() {
                           key={label}
                           className={`rounded-xl py-2.5 border transition-colors ${
                             idx === 3
-                              ? 'bg-indigo-500/20 border-indigo-400/35'
-                              : 'bg-white/[0.08] border-white/10'
+                              ? 'bg-indigo-50 dark:bg-indigo-500/20 border-indigo-200 dark:border-indigo-400/35 shadow-studio-sm dark:shadow-none'
+                              : 'bg-white dark:bg-white/[0.08] border-slate-200/90 dark:border-white/10 shadow-studio-sm dark:shadow-none'
                           }`}
                         >
                           <div
                             data-testid={idx === 3 ? 'demo-clock-sec' : undefined}
-                            className="font-display font-extrabold text-lg sm:text-xl tabular-nums text-white"
+                            className={`font-display font-extrabold text-lg sm:text-xl tabular-nums ${
+                              idx === 3 ? 'text-indigo-700 dark:text-white' : 'text-slate-900 dark:text-white'
+                            }`}
                           >
                             {val}
                           </div>
-                          <div className="text-[9px] font-semibold tracking-[0.14em] text-white/50 mt-0.5">
+                          <div className="text-[9px] font-semibold tracking-[0.14em] text-slate-400 dark:text-white/50 mt-0.5">
                             {label}
                           </div>
                         </div>
@@ -432,9 +434,9 @@ function Home() {
                     </div>
 
                     {/* Mini Interactive Live Poll */}
-                    <div className="flex items-center justify-between text-[11px] text-white/65 mb-2">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-white/65 mb-2">
                       <span>{demoPollChoice ? 'Sample vote counted:' : 'Try voting right here:'}</span>
-                      <span className="tabular-nums font-medium text-white/80">
+                      <span className="tabular-nums font-semibold text-slate-700 dark:text-white/80">
                         {boyPct}% Boy · {girlPct}% Girl
                       </span>
                     </div>
@@ -444,14 +446,14 @@ function Home() {
                         onClick={() => setDemoPollChoice('boy')}
                         className={`rounded-xl py-2.5 px-3 text-xs font-semibold border inline-flex items-center justify-center gap-1.5 transition-all ${
                           demoPollChoice === 'boy'
-                            ? 'bg-sky-500/25 border-sky-400 text-sky-100 shadow-[0_0_18px_-4px_rgba(56,189,248,0.5)]'
-                            : 'bg-white/[0.05] border-white/15 text-white/85 hover:bg-white/10'
+                            ? 'bg-sky-50 dark:bg-sky-500/25 border-sky-400 text-sky-900 dark:text-sky-100 shadow-studio-sm dark:shadow-[0_0_18px_-4px_rgba(56,189,248,0.5)]'
+                            : 'bg-white dark:bg-white/[0.05] border-slate-200 dark:border-white/15 text-slate-700 dark:text-white/85 hover:bg-sky-50/60 dark:hover:bg-white/10 hover:border-sky-300 dark:hover:border-white/25'
                         }`}
                       >
                         {demoPollChoice === 'boy' ? (
-                          <CheckIcon className="w-3.5 h-3.5 text-sky-300" />
+                          <CheckIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-300" />
                         ) : (
-                          <GenderEmblemIcon gender="boy" className="w-3.5 h-3.5 text-sky-300" />
+                          <GenderEmblemIcon gender="boy" className="w-3.5 h-3.5 text-sky-600 dark:text-sky-300" />
                         )}
                         <span>Team Boy</span>
                       </button>
@@ -460,27 +462,27 @@ function Home() {
                         onClick={() => setDemoPollChoice('girl')}
                         className={`rounded-xl py-2.5 px-3 text-xs font-semibold border inline-flex items-center justify-center gap-1.5 transition-all ${
                           demoPollChoice === 'girl'
-                            ? 'bg-pink-500/25 border-pink-400 text-pink-100 shadow-[0_0_18px_-4px_rgba(244,114,182,0.5)]'
-                            : 'bg-white/[0.05] border-white/15 text-white/85 hover:bg-white/10'
+                            ? 'bg-pink-50 dark:bg-pink-500/25 border-pink-400 text-pink-900 dark:text-pink-100 shadow-studio-sm dark:shadow-[0_0_18px_-4px_rgba(244,114,182,0.5)]'
+                            : 'bg-white dark:bg-white/[0.05] border-slate-200 dark:border-white/15 text-slate-700 dark:text-white/85 hover:bg-pink-50/60 dark:hover:bg-white/10 hover:border-pink-300 dark:hover:border-white/25'
                         }`}
                       >
                         {demoPollChoice === 'girl' ? (
-                          <CheckIcon className="w-3.5 h-3.5 text-pink-300" />
+                          <CheckIcon className="w-3.5 h-3.5 text-pink-600 dark:text-pink-300" />
                         ) : (
-                          <GenderEmblemIcon gender="girl" className="w-3.5 h-3.5 text-pink-300" />
+                          <GenderEmblemIcon gender="girl" className="w-3.5 h-3.5 text-pink-600 dark:text-pink-300" />
                         )}
                         <span>Team Girl</span>
                       </button>
                     </div>
-                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden flex">
-                      <div className="bg-sky-400 transition-all duration-300" style={{ width: `${boyPct}%` }} />
-                      <div className="bg-pink-400 transition-all duration-300" style={{ width: `${girlPct}%` }} />
+                    <div className="h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden flex">
+                      <div className="bg-sky-500 dark:bg-sky-400 transition-all duration-300" style={{ width: `${boyPct}%` }} />
+                      <div className="bg-pink-500 dark:bg-pink-400 transition-all duration-300" style={{ width: `${girlPct}%` }} />
                     </div>
                   </div>
 
                   {/* Style Selector for Demo */}
                   <div className="mb-4">
-                    <p className="text-[11px] uppercase tracking-wider text-white/50 font-semibold mb-2">
+                    <p className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-white/50 font-semibold mb-2">
                       Choose a reveal animation to test
                     </p>
                     <div className="grid grid-cols-4 gap-1.5">
@@ -492,8 +494,8 @@ function Home() {
                           aria-pressed={demoStyle === s.id}
                           className={`rounded-xl py-2.5 px-1.5 text-center border text-xs font-semibold transition-all flex flex-col items-center justify-center gap-1 ${
                             demoStyle === s.id
-                              ? 'bg-white text-slate-900 border-white shadow-sm'
-                              : 'bg-white/[0.06] text-white/75 border-white/10 hover:bg-white/12 hover:text-white'
+                              ? 'bg-indigo-600 text-white border-indigo-600 dark:bg-white dark:text-slate-900 dark:border-white shadow-sm'
+                              : 'bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-white/75 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/12 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           <RevealStyleIcon styleId={s.id} className="w-4 h-4" />
@@ -504,25 +506,25 @@ function Home() {
                   </div>
 
                   {/* Launch Full-Screen Demo */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                     <button
                       type="button"
                       onClick={() => startDemo('boy')}
-                      className="group rounded-2xl border border-sky-400/40 bg-sky-500/18 hover:bg-sky-500/28 py-3.5 px-4 text-sky-50 font-semibold text-sm flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
+                      className="group rounded-2xl border border-sky-200 dark:border-sky-400/40 bg-sky-50 hover:bg-sky-100/90 dark:bg-sky-500/20 dark:hover:bg-sky-500/30 py-3.5 px-2.5 sm:px-4 text-sky-900 dark:text-sky-50 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap transition-all hover:scale-[1.01]"
                     >
-                      <PlayIcon className="w-3.5 h-3.5 text-sky-300 group-hover:scale-110 transition-transform" />
+                      <PlayIcon className="w-3.5 h-3.5 shrink-0 text-sky-600 dark:text-sky-300 group-hover:scale-110 transition-transform" />
                       <span>Try boy demo</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => startDemo('girl')}
-                      className="group rounded-2xl border border-pink-400/40 bg-pink-500/18 hover:bg-pink-500/28 py-3.5 px-4 text-pink-50 font-semibold text-sm flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
+                      className="group rounded-2xl border border-pink-200 dark:border-pink-400/40 bg-pink-50 hover:bg-pink-100/90 dark:bg-pink-500/20 dark:hover:bg-pink-500/30 py-3.5 px-2.5 sm:px-4 text-pink-900 dark:text-pink-50 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap transition-all hover:scale-[1.01]"
                     >
-                      <PlayIcon className="w-3.5 h-3.5 text-pink-300 group-hover:scale-110 transition-transform" />
+                      <PlayIcon className="w-3.5 h-3.5 shrink-0 text-pink-600 dark:text-pink-300 group-hover:scale-110 transition-transform" />
                       <span>Try girl demo</span>
                     </button>
                   </div>
-                  <p className="text-white/50 text-[11px] text-center mt-3">
+                  <p className="text-slate-500 dark:text-white/50 text-[11px] text-center mt-3">
                     Preview mode only: try the countdown, music &amp; animations before creating your free reveal.
                   </p>
                 </div>
@@ -722,14 +724,14 @@ function Home() {
                 ))}
               </div>
 
-              <div className="text-center mt-14 rounded-3xl bg-slate-900 dark:bg-gradient-to-br dark:from-[#16203a] dark:to-[#1d1736] dark:border dark:border-indigo-500/25 text-white p-8 sm:p-10">
+              <div className="text-center mt-14 rounded-3xl bg-gradient-to-br from-indigo-50 via-white to-pink-50/85 dark:from-[#16203a] dark:via-[#141d35] dark:to-[#1d1736] border border-indigo-200/80 dark:border-indigo-500/25 text-slate-900 dark:text-white p-8 sm:p-10 shadow-studio dark:shadow-none">
                 <h2 className="text-2xl sm:text-3xl font-bold mb-2">Ready for your big moment?</h2>
-                <p className="text-slate-300 text-sm mb-6 max-w-md mx-auto">
+                <p className="text-slate-600 dark:text-slate-300 text-sm mb-6 max-w-md mx-auto">
                   Create your free reveal in under a minute. Schedule a party or send a Secret Keeper link.
                 </p>
                 <button
                   onClick={() => goCreate()}
-                  className="bg-white text-slate-900 rounded-full py-3.5 px-7 font-semibold text-sm sm:text-base hover:bg-slate-100 transition-colors"
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 rounded-full py-3.5 px-7 font-semibold text-sm sm:text-base shadow-sm transition-colors"
                 >
                   {isAuthenticated ? 'Open my reveal' : 'Create my free reveal'}
                 </button>

@@ -560,6 +560,13 @@ export const RevealHeroMedallion = ({
       : size === 'md'
         ? 'w-14 h-14 sm:w-16 sm:h-16'
         : 'w-16 h-16 sm:w-20 sm:h-20';
+  const emojiDim =
+    size === 'sm'
+      ? 'text-5xl sm:text-6xl'
+      : size === 'md'
+        ? 'text-6xl sm:text-7xl'
+        : 'text-7xl sm:text-8xl';
+  const isEmojiKey = typeof iconKey === 'string' && /\p{Extended_Pictographic}/u.test(iconKey);
 
   const ringGrad = isBoy
     ? 'from-sky-300 via-blue-400 to-cyan-300'
@@ -596,11 +603,21 @@ export const RevealHeroMedallion = ({
             aria-hidden="true"
             className="absolute inset-x-4 top-2 h-1/3 rounded-full bg-gradient-to-b from-white/30 to-transparent"
           />
-          <RevealChoiceIcon
-            iconKey={iconKey || (isBoy ? 'boy' : 'girl')}
-            gender={gender}
-            className={`${iconDim} text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.28)] relative z-10`}
-          />
+          {isEmojiKey ? (
+            <span
+              aria-hidden="true"
+              className={`${emojiDim} leading-none select-none drop-shadow-[0_6px_16px_rgba(0,0,0,0.3)] relative z-10`}
+              style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
+            >
+              {iconKey}
+            </span>
+          ) : (
+            <RevealChoiceIcon
+              iconKey={iconKey || (isBoy ? 'boy' : 'girl')}
+              gender={gender}
+              className={`${iconDim} text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.28)] relative z-10`}
+            />
+          )}
         </div>
       </div>
 

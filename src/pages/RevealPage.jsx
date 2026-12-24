@@ -93,6 +93,14 @@ const saveVoteLocally = (code, choice) => {
   }
 };
 
+const clearVoteLocally = code => {
+  try {
+    localStorage.removeItem(`br_vote_${String(code || '').toUpperCase()}`);
+  } catch {
+    // Ignore storage errors
+  }
+};
+
 const formatRemainingParts = ms => {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
   const days = Math.floor(totalSec / 86400);
@@ -640,6 +648,9 @@ function RevealPage() {
     if (data.myVote) {
       setMyVote(data.myVote);
       saveVoteLocally(code, data.myVote);
+    } else if (data.myVote === null || data.votes?.total === 0) {
+      setMyVote(null);
+      clearVoteLocally(code);
     }
     setError('');
 
@@ -761,7 +772,7 @@ function RevealPage() {
   };
 
   const handleCastVote = async choice => {
-    if (votingBusy || isPreviewMode || myVote) return;
+    if (votingBusy || isPreviewMode || choice === myVote) return;
     setVoteError('');
     setVotingBusy(true);
     // Unlock audio opportunistically on this tap while in scheduled lobby
@@ -772,19 +783,12 @@ function RevealPage() {
     try {
       const voterId = getOrCreateVoterId();
       const res = await genderService.castVote(code, voterId, choice);
-      const lockedChoice = res.myVote || choice;
-      setMyVote(lockedChoice);
-      saveVoteLocally(code, lockedChoice);
+      const savedChoice = res.myVote || choice;
+      setMyVote(savedChoice);
+      saveVoteLocally(code, savedChoice);
       if (res.votes) setVotes(res.votes);
     } catch (err) {
-      if (err?.data?.code === 'ALREADY_VOTED') {
-        if (err.data.myVote) {
-          setMyVote(err.data.myVote);
-          saveVoteLocally(code, err.data.myVote);
-        }
-        if (err.data.votes) setVotes(err.data.votes);
-        setVoteError('');
-      } else if (err?.data?.code === 'VOTING_CLOSED') {
+      if (err?.data?.code === 'VOTING_CLOSED') {
         if (err.data.votes) setVotes(err.data.votes);
         setVoteError('Voting is closed because the reveal has already started.');
       } else {
@@ -1485,8 +1489,8 @@ function RevealPage() {
         headline={displayValues.headline}
         customMessage={displayValues.customMessage}
         eventTitle={displayValues.eventTitle}
-        boyIconKey={preferences.boyEmoji || 'boy'}
-        girlIconKey={preferences.girlEmoji || 'girl'}
+        boyIconKey={preferences.boyEmoji || '👦'}
+        girlIconKey={preferences.girlEmoji || '👧'}
         bgClass={backgrounds.main}
         glowClass={backgrounds.glow}
         badge={<PreviewBadge isPreviewMode={isPreviewMode} />}

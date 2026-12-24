@@ -19,7 +19,6 @@ import {
   PlayIcon,
   StopIcon,
   CloseIcon,
-  RevealChoiceIcon,
   GenderEmblemIcon,
 } from './Icons';
 
@@ -426,7 +425,7 @@ const RevealSettings = forwardRef(function RevealSettings(
           <div className="min-w-0">
             <h3 className="text-slate-900 dark:text-white font-bold text-base">Customize The Big Reveal</h3>
             <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
-              Animation style, theme, twins/triplets, voting, music, and emblems.
+              Animation style, theme, twins/triplets, voting, music, and emojis.
             </p>
           </div>
         </div>
@@ -803,11 +802,19 @@ const RevealSettings = forwardRef(function RevealSettings(
             </div>
           </div>
 
-          {/* Reveal Emblem & Accent Tone */}
+          {/* Reveal Emoji & Skin Tone */}
           <div>
-            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Reveal Emblem</label>
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">Tone:</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <label className="text-slate-800 dark:text-slate-200 text-sm font-semibold">Reveal Emoji</label>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Tone:{' '}
+                <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                  {(SKIN_TONES.find(t => t.modifier === (preferences.skinTone || '')) || SKIN_TONES[0]).label}
+                </strong>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 mb-3.5">
+              <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">Skin tone:</span>
               {SKIN_TONES.map(tone => {
                 const active = (preferences.skinTone || '') === tone.modifier;
                 return (
@@ -864,7 +871,7 @@ const RevealSettings = forwardRef(function RevealSettings(
                             kind === 'boy' ? 'text-blue-800 dark:text-blue-200' : 'text-pink-800 dark:text-pink-200'
                           }`}
                         >
-                          {kind === 'boy' ? 'Boy Emblem' : 'Girl Emblem'}
+                          {kind === 'boy' ? 'Boy Emoji' : 'Girl Emoji'}
                         </span>
                       </span>
                       <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -888,7 +895,7 @@ const RevealSettings = forwardRef(function RevealSettings(
                             title={emojiObj.label}
                             aria-label={`${kind === 'boy' ? 'Boy' : 'Girl'} emoji ${displayEmoji}`}
                             aria-pressed={isSelected}
-                            className={`flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl transition-all min-w-0 ${
+                            className={`flex flex-col items-center justify-center gap-1 py-2.5 px-0.5 rounded-xl transition-all min-w-0 ${
                               isSelected
                                 ? kind === 'boy'
                                   ? 'bg-blue-100 dark:bg-blue-950/80 border-2 border-blue-500 dark:border-blue-400 text-blue-700 dark:text-blue-200 shadow-studio-sm'
@@ -896,8 +903,14 @@ const RevealSettings = forwardRef(function RevealSettings(
                                 : 'bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
                             }`}
                           >
-                            <RevealChoiceIcon iconKey={emojiObj.base} gender={kind} className="w-5 h-5 shrink-0" />
-                            <span className="text-[10px] font-medium leading-none truncate max-w-full">
+                            <span
+                              aria-hidden="true"
+                              className="text-2xl leading-none select-none"
+                              style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
+                            >
+                              {displayEmoji}
+                            </span>
+                            <span className="text-[10px] font-medium tracking-tight leading-none truncate max-w-full">
                               {emojiObj.label}
                             </span>
                           </button>

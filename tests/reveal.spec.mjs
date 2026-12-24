@@ -291,6 +291,11 @@ test('settings save rapid changes, all themes and durations, emojis, and a custo
   for(const name of ['Classic','Purple','Gold','Rainbow']) await page.getByRole('button',{name,exact:true}).click();
   for(const name of ['3 seconds','5 seconds','10 seconds']) await page.getByRole('button',{name,exact:true}).click();
   await page.getByRole('button',{name:'Skin tone Medium', exact:true}).click();
+  await expect(page.getByRole('button',{name:'Boy emoji 👦🏽',exact:true})).toContainText('👦🏽');
+  await expect(page.getByRole('button',{name:'Girl emoji 👧🏽',exact:true})).toContainText('👧🏽');
+  await page.getByRole('button',{name:'Boy emoji 👶🏽',exact:true}).click();
+  await expect(page.getByText('Saved',{exact:true})).toBeVisible();
+  expect((await status(request,user)).preferences.boyEmoji).toBe('👶🏽');
   await page.getByRole('button',{name:'Boy emoji 🚀',exact:true}).click();
   await page.getByRole('button',{name:'Girl emoji 🌸',exact:true}).click();
   for (const name of ['Low Best for phones', 'Medium Most devices', 'High Fast devices']) await page.getByRole('button',{name, exact:true}).click();
@@ -434,15 +439,27 @@ test('host who already knows can set mixed twins, schedule a party, receive live
     await expect(guest.getByRole('heading', { name: "Baby Alex's Reveal" })).toBeVisible();
     await expect(guest.getByLabel('Countdown to reveal')).toBeVisible();
     await expect(guest.getByText('Host Controls · Only visible to you')).toHaveCount(0);
-    await guest.getByRole('button', { name: /Boy & Girl/ }).click();
+    await guest.getByRole('button', { name: /Twin Boys/ }).click();
     await expect(guest.getByText('1 vote')).toBeVisible();
     await expect(guest.getByText(/one vote per device/i)).toBeVisible();
 
-    // Clearing localStorage + reloading still keeps vote locked via server-signed HttpOnly cookie
+    // Guest can fix a mistake and switch their guess before the reveal, keeping total strictly at 1
+    await guest.getByRole('button', { name: /Boy & Girl/ }).click();
+    await expect(guest.getByRole('button', { name: /Boy & Girl/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(guest.getByText('1 vote')).toBeVisible();
+
+    // Clearing localStorage + reloading still keeps the device bound to 1 vote via server-signed HttpOnly cookie
     await guest.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
     await guest.reload();
-    await expect(guest.getByText('Your guess is locked in')).toBeVisible();
-    await expect(guest.getByRole('button', { name: /Twin Boys/ })).toBeDisabled();
+    await expect(guest.getByText('Your guess is in')).toBeVisible();
+    await expect(guest.getByRole('button', { name: /Boy & Girl/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(guest.getByText('1 vote')).toBeVisible();
+
+    // Host can optionally expand Guest Voting Results on Dashboard to see the live tally
+    await page.getByRole('button', { name: /Guest Voting Results/ }).click();
+    await expect(page.locator('#guest-voting-results-panel')).toContainText('Total: 1 guest vote');
+    await expect(page.locator('#guest-voting-results-panel')).toContainText('100%');
+    await reviewScreenshot(page, 'dashboard-voting-results');
 
     // Host opens lobby, sees clear Host-Only banner, and triggers Start Reveal Early
     await page.getByRole('button', { name: 'Open Party Lobby' }).click();
@@ -562,10 +579,11 @@ test('light and dark mode toggle persists across pages, reloads, and stays overf
 
   const user = await create(request);
   await login(page, user);
-  await page.goto('/dashboard?intent=known');
+  await page.goto('/dashboard?intent=known', { waitUntil: 'networkidle' });
   await expect(page.getByRole('heading', { name: 'Your Gender Reveal' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
   await page.getByRole('button', { name: /Customize The Big Reveal/ }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await reviewScreenshot(page, 'dashboard-dark');
 
   await page.setViewportSize({ width: 320, height: 568 });
