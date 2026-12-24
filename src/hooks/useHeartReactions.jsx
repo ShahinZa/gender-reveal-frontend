@@ -14,12 +14,15 @@ const useHeartReactions = ({
   socketRef,
   roomCode,
   guestNameRef = null,
-  cooldownMs = 250,
-  heartDuration = 2200,
+  onNeedsRejoin = null,
+  cooldownMs = 220,
+  heartDuration = 2800,
 }) => {
   const [hearts, setHearts] = useState([]);
   const heartIdRef = useRef(0);
   const lastHeartTimeRef = useRef(0);
+  const onNeedsRejoinRef = useRef(onNeedsRejoin);
+  onNeedsRejoinRef.current = onNeedsRejoin;
 
   // Spawn a single heart with optional sender name tag
   const spawnHeart = useCallback(
@@ -29,14 +32,14 @@ const useHeartReactions = ({
       const heart = {
         id,
         name: cleanName,
-        // Keep named hearts slightly further from the right edge so the name tag never clips
-        x: cleanName ? 56 + Math.random() * 24 : 72 + Math.random() * 16,
+        // Center named reactions well inside the viewport so name pills never clip on narrow phones
+        x: cleanName ? 24 + Math.random() * 52 : 68 + Math.random() * 20,
         color: ['#fb7185', '#f472b6', '#ff6b6b', '#f43f5e', '#fb923c', '#ec4899'][
           Math.floor(Math.random() * 6)
         ],
-        scale: 0.78 + Math.random() * 0.42,
-        rotation: -14 + Math.random() * 28,
-        drift: -18 + Math.random() * 36,
+        scale: cleanName ? 0.96 + Math.random() * 0.14 : 0.78 + Math.random() * 0.38,
+        rotation: -12 + Math.random() * 24,
+        drift: cleanName ? -12 + Math.random() * 24 : -18 + Math.random() * 36,
       };
 
       setHearts(prev => {
@@ -51,7 +54,7 @@ const useHeartReactions = ({
     [heartDuration]
   );
 
-  // Send heart via WebSocket (rate limited, carries optional guest nickname)
+  // Send heart via WebSocket (rate limited, carries optional guest nickname, self-heals dropped mobile sockets)
   const sendHeart = useCallback(() => {
     const now = Date.now();
     if (now - lastHeartTimeRef.current < cooldownMs) return false;
@@ -60,8 +63,18 @@ const useHeartReactions = ({
     const myName = guestNameRef?.current || '';
     spawnHeart(myName);
 
-    if (socketRef?.current?.connected) {
-      socketRef.current.emit('send-heart', myName ? { code: roomCode, name: myName } : roomCode);
+    const normalizedCode = String(roomCode || '').toUpperCase();
+    const payload = myName ? { code: normalizedCode, name: myName } : normalizedCode;
+    const socket = socketRef?.current;
+
+    if (socket?.connected) {
+      socket.emit('send-heart', payload, ack => {
+        if (ack && ack.ok === false && ack.code === 'NOT_IN_ROOM') {
+          onNeedsRejoinRef.current?.(payload);
+        }
+      });
+    } else {
+      onNeedsRejoinRef.current?.(payload);
     }
 
     return true;

@@ -1507,6 +1507,11 @@ function Dashboard() {
                                       +{votesData.voters[row.id].length - 6} more
                                     </span>
                                   )}
+                                  {row.count > votesData.voters[row.id].length && (
+                                    <span className="rounded-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                                      {row.count - votesData.voters[row.id].length} anonymous
+                                    </span>
+                                  )}
                                 </div>
                               )}
                             </div>

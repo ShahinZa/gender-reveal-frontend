@@ -108,13 +108,18 @@ const TeamVoteWidget = ({
                     {voterNames.slice(0, 4).map((name, idx) => (
                       <span
                         key={`${name}-${idx}`}
-                        className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] text-white/75 truncate max-w-[100px]"
+                        className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] text-white/80 truncate max-w-[100px]"
                       >
                         {name}
                       </span>
                     ))}
                     {voterNames.length > 4 && (
-                      <span className="text-[10px] text-white/45 px-1">+{voterNames.length - 4}</span>
+                      <span className="text-[10px] text-white/50 px-1">+{voterNames.length - 4}</span>
+                    )}
+                    {count > voterNames.length && (
+                      <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] text-white/55 tabular-nums">
+                        {count - voterNames.length} anonymous
+                      </span>
                     )}
                   </div>
                 )}
@@ -194,13 +199,18 @@ const TeamVoteWidget = ({
                   {votes.voters[opt.id].slice(0, 3).map((name, idx) => (
                     <span
                       key={`${name}-${idx}`}
-                      className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/80 truncate max-w-[82px]"
+                      className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/85 truncate max-w-[82px]"
                     >
                       {name}
                     </span>
                   ))}
                   {votes.voters[opt.id].length > 3 && (
-                    <span className="text-[10px] text-white/50">+{votes.voters[opt.id].length - 3}</span>
+                    <span className="text-[10px] text-white/55">+{votes.voters[opt.id].length - 3}</span>
+                  )}
+                  {count > votes.voters[opt.id].length && (
+                    <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-white/60 tabular-nums">
+                      {count - votes.voters[opt.id].length} anon
+                    </span>
                   )}
                 </span>
               )}

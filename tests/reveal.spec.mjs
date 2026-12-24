@@ -262,12 +262,17 @@ test('host and guests reveal together, and late guests join the completed reveal
     await guest.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(guest.getByText('Joining as Uncle Mike')).toBeVisible();
     await expect(page.getByLabel('Guests in room')).toContainText('Uncle Mike');
+    await expect(page.getByLabel('Guests in room')).toContainText('1 anonymous');
     await reviewScreenshot(guest, 'synced-guest-lobby');
     await guest.getByRole('button', { name: 'Send heart reaction' }).click();
     await expect(page.getByText('Uncle Mike').last()).toBeVisible();
     await page.getByRole('button',{name:'Reveal Now'}).click();
     await expect(page.getByRole('heading',{name:'BOY!',exact:true})).toBeVisible();
     await expect(guest.getByRole('heading',{name:'BOY!',exact:true})).toBeVisible();
+    // Verify live heart reactions sync across devices on the celebration screen too
+    await expect(page.getByText(/LIVE/i)).toBeVisible();
+    await guest.getByRole('button', { name: 'Send heart reaction' }).click();
+    await expect(page.getByText('Uncle Mike')).toBeVisible();
     await guest.reload();
     await expect(guest.getByRole('heading',{name:'BOY!',exact:true})).toBeVisible();
   } finally { await guestContext.close(); }

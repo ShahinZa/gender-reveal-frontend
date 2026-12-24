@@ -127,21 +127,33 @@ const COSMIC_AURORA_STYLE = {
     'radial-gradient(circle at 18% 20%, rgba(236, 72, 153, 0.22), transparent 44%), radial-gradient(circle at 84% 82%, rgba(59, 130, 246, 0.22), transparent 46%)',
 };
 
-const RoomGuestsPills = ({ names }) => {
+const RoomGuestsPills = ({ names, totalViewers = 0 }) => {
   if (!Array.isArray(names) || names.length === 0) return null;
+  const shown = names.slice(0, 5);
+  const extraNamed = Math.max(0, names.length - shown.length);
+  const anonymousCount = Math.max(0, totalViewers - names.length);
+
   return (
     <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1" aria-label="Guests in room">
-      {names.slice(0, 5).map((name, idx) => (
+      {shown.map((name, idx) => (
         <span
           key={`${name}-${idx}`}
-          className="inline-flex items-center gap-1 rounded-full bg-white/[0.09] border border-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/85 sm:backdrop-blur-sm max-w-[130px] truncate"
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.1] border border-white/20 px-2.5 py-0.5 text-xs font-medium text-white/90 sm:backdrop-blur-sm max-w-[140px] truncate"
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 shrink-0" aria-hidden="true" />
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
           <span className="truncate">{name}</span>
         </span>
       ))}
-      {names.length > 5 && (
-        <span className="text-[11px] text-white/50 px-1">+{names.length - 5} more</span>
+      {extraNamed > 0 && (
+        <span className="inline-flex items-center rounded-full bg-white/[0.08] border border-white/15 px-2.5 py-0.5 text-xs font-medium text-white/75">
+          +{extraNamed} more
+        </span>
+      )}
+      {anonymousCount > 0 && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] border border-white/15 px-2.5 py-0.5 text-xs font-medium text-white/65 tabular-nums">
+          <span className="w-1.5 h-1.5 rounded-full bg-white/40 shrink-0" aria-hidden="true" />
+          <span>{anonymousCount} anonymous</span>
+        </span>
       )}
     </div>
   );
@@ -212,6 +224,9 @@ function RevealPage() {
   const serverOffsetRef = useRef(0);
   const autoTriggerRef = useRef(false);
   const socketRef = useRef(null);
+  const roomJoinedRef = useRef(false);
+  const joinRetryTimerRef = useRef(null);
+  const pendingHeartPayloadRef = useRef(null);
   const pollingRef = useRef(null);
   const spawnHeartRef = useRef(null);
   const handleRevealStartedRef = useRef(null);
@@ -252,12 +267,18 @@ function RevealPage() {
     };
   }, []);
 
+  const ensureLiveConnectionRef = useRef(null);
+
   const { hearts, sendHeart, spawnHeart } = useHeartReactions({
     socketRef,
     roomCode: code,
     guestNameRef,
-    cooldownMs: 250,
-    heartDuration: 2200,
+    onNeedsRejoin: pendingPayload => {
+      if (pendingPayload) pendingHeartPayloadRef.current = pendingPayload;
+      ensureLiveConnectionRef.current?.();
+    },
+    cooldownMs: 220,
+    heartDuration: 2800,
   });
 
   const revealTheme = useRevealTheme({ preferences, gender: gender || 'boy', genders });
@@ -408,6 +429,9 @@ function RevealPage() {
   stepRef.current = step;
 
   const disconnectWebSocket = useCallback(() => {
+    roomJoinedRef.current = false;
+    clearTimeout(joinRetryTimerRef.current);
+    joinRetryTimerRef.current = null;
     if (socketRef.current) {
       socketRef.current.emit('leave-reveal', code);
       socketRef.current.removeAllListeners();
@@ -452,16 +476,10 @@ function RevealPage() {
     }, 1500);
   }, [code]);
 
-  const connectWebSocket = useCallback(() => {
-    if (socketRef.current) return;
-
-    const socket = io(SOCKET_URL, {
-      transports: ['websocket', 'polling'],
-      timeout: 10000,
-    });
-    socketRef.current = socket;
-
-    socket.on('connect', () => {
+  const emitJoinReveal = useCallback(
+    (socket, attempt = 0) => {
+      if (!socket || !socket.connected) return;
+      clearTimeout(joinRetryTimerRef.current);
       const joinPayload =
         realtimeProtocolRef.current >= 2
           ? {
@@ -471,11 +489,25 @@ function RevealPage() {
               name: guestNameRef.current || undefined,
             }
           : code;
+
       socket.emit('join-reveal', joinPayload, result => {
         if (result?.error) {
-          if (result.code === 'REVEAL_PASSWORD_REQUIRED') setStep('password');
-          else startFallbackPolling();
+          roomJoinedRef.current = false;
+          if (result.code === 'REVEAL_PASSWORD_REQUIRED') {
+            setStep('password');
+          } else {
+            startFallbackPolling();
+            if (attempt < 5 && socket.connected) {
+              joinRetryTimerRef.current = setTimeout(() => emitJoinReveal(socket, attempt + 1), 1000 * (attempt + 1));
+            }
+          }
           return;
+        }
+        roomJoinedRef.current = true;
+        if (pendingHeartPayloadRef.current && socket.connected) {
+          const queued = pendingHeartPayloadRef.current;
+          pendingHeartPayloadRef.current = null;
+          socket.emit('send-heart', queued);
         }
         genderService
           .getStatusByCode(code, getOrCreateVoterId())
@@ -491,6 +523,31 @@ function RevealPage() {
           })
           .catch(() => startFallbackPolling());
       });
+    },
+    [code, startFallbackPolling]
+  );
+
+  const connectWebSocket = useCallback(() => {
+    if (socketRef.current) {
+      if (!socketRef.current.connected) {
+        socketRef.current.connect();
+      } else if (!roomJoinedRef.current) {
+        emitJoinReveal(socketRef.current);
+      }
+      return;
+    }
+
+    const socket = io(SOCKET_URL, {
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionDelay: 800,
+      reconnectionDelayMax: 4000,
+      timeout: 10000,
+    });
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      emitJoinReveal(socket);
 
       if (pollingRef.current) {
         clearInterval(pollingRef.current);
@@ -548,9 +605,49 @@ function RevealPage() {
       spawnHeartRef.current?.(payload?.name || '');
     });
 
-    socket.on('disconnect', () => startFallbackPolling());
-    socket.on('connect_error', () => startFallbackPolling());
-  }, [code, startFallbackPolling]);
+    socket.on('disconnect', () => {
+      roomJoinedRef.current = false;
+      startFallbackPolling();
+    });
+    socket.on('connect_error', () => {
+      roomJoinedRef.current = false;
+      startFallbackPolling();
+    });
+  }, [code, emitJoinReveal, startFallbackPolling]);
+
+  ensureLiveConnectionRef.current = () => {
+    if (isPreviewMode) return;
+    if (!socketRef.current) {
+      connectWebSocket();
+      return;
+    }
+    const socket = socketRef.current;
+    if (!socket.connected) {
+      socket.connect();
+      return;
+    }
+    // Verify live socket is not a zombie iOS Safari background connection
+    let acked = false;
+    const zombieTimer = setTimeout(() => {
+      if (!acked && socketRef.current === socket) {
+        roomJoinedRef.current = false;
+        socket.disconnect();
+        socket.connect();
+      }
+    }, 2500);
+    socket.emit('ping-room', res => {
+      acked = true;
+      clearTimeout(zombieTimer);
+      if (!res?.inRoom) {
+        roomJoinedRef.current = false;
+        emitJoinReveal(socket);
+      } else if (pendingHeartPayloadRef.current) {
+        const queued = pendingHeartPayloadRef.current;
+        pendingHeartPayloadRef.current = null;
+        socket.emit('send-heart', queued);
+      }
+    });
+  };
 
   const initPreviewMode = useCallback(async () => {
     if (!previewGender || !['boy', 'girl', 'mixed'].includes(previewGender)) {
@@ -633,6 +730,9 @@ function RevealPage() {
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
       requestWakeLock();
+      if (!isPreviewMode && socketRef.current) {
+        ensureLiveConnectionRef.current?.();
+      }
       if (!isPreviewMode && ['ready', 'scheduled-lobby', 'sound-gate'].includes(stepRef.current)) {
         genderService
           .getStatusByCode(code, getOrCreateVoterId())
@@ -655,10 +755,20 @@ function RevealPage() {
       }
     };
 
+    const onOnlineOrShow = () => {
+      if (!isPreviewMode && socketRef.current) {
+        ensureLiveConnectionRef.current?.();
+      }
+    };
+
     requestWakeLock();
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnlineOrShow);
+    window.addEventListener('pageshow', onOnlineOrShow);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnlineOrShow);
+      window.removeEventListener('pageshow', onOnlineOrShow);
       wakeLockRef.current?.release?.().catch?.(() => {});
       wakeLockRef.current = null;
     };
@@ -739,8 +849,8 @@ function RevealPage() {
     }
     setError('');
 
-    const needsLiveRoom = resolvedMode === 'synced' || resolvedMode === 'scheduled' || userPrefs.votingEnabled !== false;
-    if (needsLiveRoom) connectWebSocket();
+    // Connect live WebSocket for all real reveals so live hearts, viewer presence, votes & sync always work across devices
+    if (!isPreviewMode) connectWebSocket();
 
     if (!data.isSet) {
       stepRef.current = 'not-ready';
@@ -1227,7 +1337,7 @@ function RevealPage() {
             <p className="text-white/60 text-xs sm:text-sm">
               Unlocks <span className="text-white/90 font-medium">{formatScheduledDateTime(preferences.scheduledAt)}</span>
             </p>
-            <RoomGuestsPills names={roomGuests} />
+            <RoomGuestsPills names={roomGuests} totalViewers={viewerCount} />
           </div>
 
           {/* Layer 2: Sculpted 4-Tile Countdown */}
@@ -1388,12 +1498,13 @@ function RevealPage() {
   // Ready (Own Pace, Synced Host/Guest, Scheduled Latecomer, Preview)
   if (step === 'ready') {
     const isSynced = preferences.revealMode === 'synced' && !isPreviewMode;
+    const isSharedLive = (preferences.revealMode === 'synced' || preferences.revealMode === 'scheduled') && !isPreviewMode;
     const showHostView = !isSynced || isHost;
 
     return (
       <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
         <PreviewBadge isPreviewMode={isPreviewMode} />
-        <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isSynced} />
+        <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isSharedLive} />
 
         <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" style={COSMIC_AURORA_STYLE} />
         <div className="stars" />
@@ -1442,7 +1553,7 @@ function RevealPage() {
                     </span>
                   </div>
                 )}
-                <RoomGuestsPills names={roomGuests} />
+                <RoomGuestsPills names={roomGuests} totalViewers={viewerCount} />
               </div>
             )}
 
@@ -1555,7 +1666,7 @@ function RevealPage() {
                     </span>
                   </div>
                 )}
-                <RoomGuestsPills names={roomGuests} />
+                <RoomGuestsPills names={roomGuests} totalViewers={viewerCount} />
               </div>
             )}
 
@@ -1624,7 +1735,7 @@ function RevealPage() {
   // Final Reveal Celebration
   if (step === 'reveal') {
     const { outcome, backgrounds, displayValues } = revealTheme;
-    const isLiveRoom = (preferences.revealMode === 'synced' || preferences.revealMode === 'scheduled') && !isPreviewMode;
+    const isLiveRoom = !isPreviewMode;
     const winningVotes = votes?.[outcome] || 0;
     const winningPct = votes?.total > 0 ? Math.round((winningVotes / votes.total) * 100) : null;
     const guessedRight = myVote && myVote === outcome;
