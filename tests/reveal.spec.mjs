@@ -164,6 +164,9 @@ test('reveal mode recovers from load and save failures without pretending a chan
 test('home explains the two links, and both demos can be played and closed', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Keep the secret/ })).toBeVisible();
+  await expect(page.getByText('Interactive Demo · No Sign-up Needed')).toBeVisible();
+  const initialSec = await page.getByTestId('demo-clock-sec').textContent();
+  await expect.poll(() => page.getByTestId('demo-clock-sec').textContent(), { timeout: 3500 }).not.toBe(initialSec);
   await noOverflow(page);
   await reviewScreenshot(page, 'home');
   for (const gender of ['boy', 'girl']) {
@@ -416,20 +419,35 @@ test('host who already knows can set mixed twins, schedule a party, receive live
   await page.getByRole('button', { name: /Save Boy & Girl Twins/ }).click();
 
   await expect(page.getByRole('heading', { name: 'Your reveal party is scheduled' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change date & time' })).toBeVisible();
+  await page.getByRole('button', { name: 'Change date & time' }).click();
+  await expect(page.locator('#inline-schedule-date')).toBeVisible();
+  await reviewScreenshot(page, 'dashboard-inline-schedule');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open Party Lobby' })).toBeVisible();
 
-  // Guest opens the scheduled reveal lobby, sees countdown + title, and votes Boy & Girl
+  // Guest opens the scheduled reveal lobby, sees countdown + title, does NOT see Host Controls, and votes once
   const guestContext = await browser.newContext();
   const guest = await guestContext.newPage();
   try {
     await guest.goto(`http://127.0.0.1:3000/reveal/${user.revealCode}`);
     await expect(guest.getByRole('heading', { name: "Baby Alex's Reveal" })).toBeVisible();
     await expect(guest.getByLabel('Countdown to reveal')).toBeVisible();
+    await expect(guest.getByText('Host Controls · Only visible to you')).toHaveCount(0);
     await guest.getByRole('button', { name: /Boy & Girl/ }).click();
     await expect(guest.getByText('1 vote')).toBeVisible();
+    await expect(guest.getByText(/one vote per device/i)).toBeVisible();
 
-    // Host opens lobby and triggers Start Reveal Early
+    // Clearing localStorage + reloading still keeps vote locked via server-signed HttpOnly cookie
+    await guest.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    await guest.reload();
+    await expect(guest.getByText('Your guess is locked in')).toBeVisible();
+    await expect(guest.getByRole('button', { name: /Twin Boys/ })).toBeDisabled();
+
+    // Host opens lobby, sees clear Host-Only banner, and triggers Start Reveal Early
     await page.getByRole('button', { name: 'Open Party Lobby' }).click();
+    await expect(page.getByText('Host Controls · Only visible to you')).toBeVisible();
+    await reviewScreenshot(page, 'host-scheduled-lobby');
     await expect(page.getByRole('button', { name: 'Start Reveal Early' })).toBeVisible();
     await page.getByRole('button', { name: 'Start Reveal Early' }).click();
 
@@ -499,6 +517,13 @@ test('account security menu supports password update, sign out everywhere, and s
   await page.getByRole('button', { name: /Manage Account & Security/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Account and Security' });
   await expect(dialog).toBeVisible();
+  // Verify portal renders centered in viewport (never clipped inside sticky header)
+  const box = await dialog.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box).not.toBeNull();
+  expect(box.y).toBeGreaterThanOrEqual(8);
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 2);
+  await reviewScreenshot(page, 'security-modal');
   await dialog.getByLabel('Current password').fill(password);
   await dialog.getByLabel('New password', { exact: true }).fill('BetterPass2026!');
   await dialog.getByLabel('Confirm new password').fill('BetterPass2026!');
@@ -518,4 +543,118 @@ test('account security menu supports password update, sign out everywhere, and s
   await page.getByLabel('Password', { exact: true }).fill('BetterPass2026!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard/);
+});
+
+test('light and dark mode toggle persists across pages, reloads, and stays overflow-free on small screens', async ({ page, request }) => {
+  await page.goto('/');
+  expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
+  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem('br_theme'))).toBe('dark');
+  await reviewScreenshot(page, 'home-dark');
+
+  await page.reload();
+  expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
+
+  await page.goto('/auth');
+  expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
+  await reviewScreenshot(page, 'auth-dark');
+
+  const user = await create(request);
+  await login(page, user);
+  await page.goto('/dashboard?intent=known');
+  await expect(page.getByRole('heading', { name: 'Your Gender Reveal' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
+  await page.getByRole('button', { name: /Customize The Big Reveal/ }).click();
+  await reviewScreenshot(page, 'dashboard-dark');
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await noOverflow(page);
+  for (const path of ['/', '/auth', '/about', '/missing-page', `/secret/${user.doctorCode}`]) {
+    await page.goto(path);
+    await expect(page.locator('h1')).toBeVisible();
+    await noOverflow(page);
+  }
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('br_theme'))).toBe('light');
+  await page.reload();
+  expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
+});
+
+test('dashboard guest password UI, ready lobby, and keepsake single-download work cleanly', async ({ page, browser, request }) => {
+  const user = await create(request, { soundEnabled: false, countdownDuration: 3 });
+  await request.post(`${api}/api/host-set-gender`, { headers: user.headers, data: { gender: 'boy' } });
+  await login(page, user);
+  await page.goto('/dashboard');
+
+  // Open enhanced Guest Password Protection panel, toggle visibility, save, then verify & remove
+  await page.getByRole('button', { name: 'Password protect this reveal' }).click();
+  const pwField = page.getByLabel('Set reveal password');
+  await expect(pwField).toBeVisible();
+  await pwField.fill('secret2026');
+  await page.getByRole('button', { name: 'Show guest password' }).click();
+  await expect(pwField).toHaveAttribute('type', 'text');
+  await reviewScreenshot(page, 'dashboard-password-ui');
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByText('Guest password protection is enabled')).toBeVisible();
+
+  // Guest visiting reveal link must unlock with the password set via dashboard UI
+  const guestContext = await browser.newContext({ acceptDownloads: true });
+  const guest = await guestContext.newPage();
+  try {
+    await guest.goto(`http://127.0.0.1:3000/reveal/${user.revealCode}`);
+    await expect(guest.getByRole('heading', { name: 'Password Protected' })).toBeVisible();
+    await guest.getByLabel('Reveal password').fill('secret2026');
+    await guest.getByRole('button', { name: 'Continue', exact: true }).click();
+
+    // Ready lobby with bespoke SVG Gift Box & TeamVoteWidget
+    await expect(guest.getByRole('heading', { name: 'Ready?' })).toBeVisible();
+    await reviewScreenshot(guest, 'ready-lobby');
+    await guest.getByRole('button', { name: 'Reveal Now' }).click();
+    await expect(guest.getByRole('heading', { name: 'BOY!', exact: true })).toBeVisible({ timeout: 15000 });
+    await reviewScreenshot(guest, 'celebration-boy');
+
+    // Keepsake Card downloads exactly ONCE even on rapid clicks
+    let downloadCount = 0;
+    guest.on('download', () => {
+      downloadCount += 1;
+    });
+    const saveBtn = guest.getByRole('button', { name: /Save Keepsake Card/ });
+    await saveBtn.click();
+    await expect(guest.getByRole('button', { name: /Keepsake Saved/ })).toBeVisible();
+    await guest.waitForTimeout(400);
+    expect(downloadCount).toBe(1);
+  } finally {
+    await guestContext.close();
+  }
+
+  // Remove guest password cleanly
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByText('Guest password removed.')).toBeVisible();
+});
+
+test('sign-in locks account for 30 minutes after 3 wrong password attempts with live countdown UI', async ({ page, request }) => {
+  const user = await create(request);
+  await page.goto('/auth?mode=login');
+  await page.getByLabel('Email', { exact: true }).fill(user.email);
+
+  // Attempt 1
+  await page.getByLabel('Password', { exact: true }).fill('wrong-pass-1');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('2 attempts remaining');
+
+  // Attempt 2
+  await page.getByLabel('Password', { exact: true }).fill('wrong-pass-2');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('1 attempt remaining');
+
+  // Attempt 3 -> 30-minute lockout card with live countdown and disabled submit button
+  await page.getByLabel('Password', { exact: true }).fill('wrong-pass-3');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Sign-in temporarily locked')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Try again in/ })).toBeDisabled();
+  await reviewScreenshot(page, 'auth-lockout');
 });

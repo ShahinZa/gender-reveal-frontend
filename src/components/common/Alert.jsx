@@ -1,10 +1,16 @@
 import React from 'react';
+import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  BoltIcon,
+  InfoCircleIcon,
+} from '../Icons';
 
 const lightVariants = {
-  error: 'bg-rose-50 border-rose-200 text-rose-800',
-  success: 'bg-emerald-50 border-emerald-200 text-emerald-800',
-  warning: 'bg-amber-50 border-amber-200 text-amber-900',
-  info: 'bg-indigo-50 border-indigo-200 text-indigo-800',
+  error: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/80 text-rose-800 dark:text-rose-200',
+  success: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-200',
+  warning: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/80 text-amber-900 dark:text-amber-200',
+  info: 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800/80 text-indigo-800 dark:text-indigo-200',
 };
 
 const darkVariants = {
@@ -15,10 +21,10 @@ const darkVariants = {
 };
 
 const iconMap = {
-  error: '⚠️',
-  success: '✓',
-  warning: '⚡',
-  info: 'ℹ️',
+  error: AlertTriangleIcon,
+  success: CheckCircleIcon,
+  warning: BoltIcon,
+  info: InfoCircleIcon,
 };
 
 const Alert = ({
@@ -30,6 +36,7 @@ const Alert = ({
   ...props
 }) => {
   const palette = surface === 'dark' ? darkVariants : lightVariants;
+  const Icon = iconMap[variant] || AlertTriangleIcon;
   const classes = [
     'flex items-center gap-2.5 px-4 py-3 rounded-xl border my-3 text-left',
     palette[variant] || palette.error,
@@ -40,7 +47,7 @@ const Alert = ({
 
   return (
     <div className={classes} role="alert" {...props}>
-      {showIcon && <span className="text-base flex-shrink-0" aria-hidden="true">{iconMap[variant]}</span>}
+      {showIcon && <Icon className="w-4 h-4 flex-shrink-0" />}
       <span className="text-sm leading-snug">{children}</span>
     </div>
   );

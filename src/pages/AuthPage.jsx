@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Input, Alert } from '../components/common';
 import BrandLogo from '../components/BrandLogo';
+import ThemeToggle from '../components/ThemeToggle';
+import { ShieldLockIcon, ClockIcon } from '../components/Icons';
 
 const getPasswordStrength = pw => {
   if (!pw) return { score: 0, label: '', color: 'bg-slate-200' };
@@ -11,10 +13,46 @@ const getPasswordStrength = pw => {
   if (pw.length >= 10) score += 1;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
   if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1;
-  if (score <= 1) return { score: 1, label: 'Weak — add more characters or numbers', color: 'bg-rose-500' };
-  if (score === 2) return { score: 2, label: 'Fair — mix letters & numbers', color: 'bg-amber-500' };
+  if (score <= 1) return { score: 1, label: 'Weak: add more characters or numbers', color: 'bg-rose-500' };
+  if (score === 2) return { score: 2, label: 'Fair: mix letters & numbers', color: 'bg-amber-500' };
   if (score === 3) return { score: 3, label: 'Good password', color: 'bg-indigo-500' };
   return { score: 4, label: 'Strong password', color: 'bg-emerald-500' };
+};
+
+const LOCK_STORAGE_PREFIX = 'br_login_lock_';
+
+const readStoredLock = emailKey => {
+  if (!emailKey) return null;
+  try {
+    const raw = sessionStorage.getItem(`${LOCK_STORAGE_PREFIX}${emailKey}`);
+    if (!raw) return null;
+    const ms = Number(raw);
+    if (Number.isFinite(ms) && ms > Date.now()) return ms;
+    sessionStorage.removeItem(`${LOCK_STORAGE_PREFIX}${emailKey}`);
+  } catch {
+    // Ignore storage issues
+  }
+  return null;
+};
+
+const writeStoredLock = (emailKey, lockedUntilMs) => {
+  if (!emailKey) return;
+  try {
+    if (lockedUntilMs && lockedUntilMs > Date.now()) {
+      sessionStorage.setItem(`${LOCK_STORAGE_PREFIX}${emailKey}`, String(lockedUntilMs));
+    } else {
+      sessionStorage.removeItem(`${LOCK_STORAGE_PREFIX}${emailKey}`);
+    }
+  } catch {
+    // Ignore storage issues
+  }
+};
+
+const formatLockCountdown = ms => {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 };
 
 function AuthPage() {
@@ -30,7 +68,44 @@ function AuthPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [error, setError] = useState('');
+  const [lockedUntilMs, setLockedUntilMs] = useState(null);
+  const [lockRemainingMs, setLockRemainingMs] = useState(0);
   const [loading, setLoading] = useState(false);
+
+  const normalizedEmail = email.trim().toLowerCase();
+
+  // Restore any active lockout timer for the typed email
+  useEffect(() => {
+    if (mode !== 'login') {
+      setLockedUntilMs(null);
+      setLockRemainingMs(0);
+      return;
+    }
+    const stored = readStoredLock(normalizedEmail);
+    setLockedUntilMs(stored);
+    setLockRemainingMs(stored ? Math.max(0, stored - Date.now()) : 0);
+  }, [normalizedEmail, mode]);
+
+  // Live 1-second countdown during account lockout
+  useEffect(() => {
+    if (!lockedUntilMs) {
+      setLockRemainingMs(0);
+      return undefined;
+    }
+    const tick = () => {
+      const diff = Math.max(0, lockedUntilMs - Date.now());
+      setLockRemainingMs(diff);
+      if (diff <= 0) {
+        writeStoredLock(normalizedEmail, null);
+        setLockedUntilMs(null);
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [lockedUntilMs, normalizedEmail]);
+
+  const isLockedOut = mode === 'login' && lockRemainingMs > 0;
 
   const requestedRedirect = searchParams.get('redirect');
   const defaultDest = intent === 'known' || intent === 'surprise' ? `/dashboard?intent=${intent}` : '/dashboard';
@@ -47,7 +122,7 @@ function AuthPage() {
 
   const handleSubmit = async e => {
     e.preventDefault();
-    if (loading) return;
+    if (loading || isLockedOut) return;
     setError('');
     setLoading(true);
 
@@ -59,9 +134,19 @@ function AuthPage() {
         await register(email.trim(), password);
       } else {
         await login(email.trim(), password);
+        writeStoredLock(normalizedEmail, null);
+        setLockedUntilMs(null);
       }
       navigate(redirectUrl);
     } catch (err) {
+      if (err?.data?.code === 'ACCOUNT_LOCKED' && err?.data?.lockedUntil) {
+        const untilMs = new Date(err.data.lockedUntil).getTime();
+        if (Number.isFinite(untilMs) && untilMs > Date.now()) {
+          writeStoredLock(normalizedEmail, untilMs);
+          setLockedUntilMs(untilMs);
+          setLockRemainingMs(untilMs - Date.now());
+        }
+      }
       setError(err.message);
     } finally {
       setLoading(false);
@@ -92,20 +177,23 @@ function AuthPage() {
         : 'Schedule a live reveal party or keep the answer secret with a Secret Keeper link.';
 
   return (
-    <main className="min-h-viewport bg-studio-bg flex items-center justify-center px-5 py-10">
+    <main className="min-h-viewport bg-studio-bg dark:bg-[#0b1020] flex items-center justify-center px-5 py-10 transition-colors">
       <div className="w-full max-w-md">
-        <div className="flex items-center justify-between mb-6">
-          <Link to="/" className="inline-flex items-center min-h-10">
-            <BrandLogo />
+        <div className="flex items-center justify-between gap-2 mb-6">
+          <Link to="/" className="inline-flex items-center min-h-10 shrink-0">
+            <BrandLogo size="sm" />
           </Link>
-          <Link to="/" className="text-xs font-medium text-slate-500 hover:text-slate-900">
-            ← Back home
-          </Link>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link to="/" className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
+              ← <span className="hidden sm:inline">Back </span>Home
+            </Link>
+            <ThemeToggle />
+          </div>
         </div>
 
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-studio px-6 py-7 sm:p-8">
+        <div className="bg-white dark:bg-[#131b2e] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-studio dark:shadow-none px-6 py-7 sm:p-8">
           {/* Crisp Google-style Segmented Mode Switcher */}
-          <div role="tablist" aria-label="Account mode" className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 mb-6">
+          <div role="tablist" aria-label="Account mode" className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80 mb-6">
             <button
               type="button"
               role="tab"
@@ -114,8 +202,8 @@ function AuthPage() {
               disabled={loading}
               className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
                 mode === 'register'
-                  ? 'bg-white text-slate-900 shadow-studio-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-studio-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Create Account
@@ -128,8 +216,8 @@ function AuthPage() {
               disabled={loading}
               className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
                 mode === 'login'
-                  ? 'bg-white text-slate-900 shadow-studio-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-studio-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Sign In
@@ -142,11 +230,11 @@ function AuthPage() {
             </Alert>
           )}
 
-          <h1 className="text-2xl font-bold text-slate-900 mb-1.5">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white mb-1.5">
             {mode === 'register' ? 'Create your free reveal' : 'Welcome back'}
           </h1>
 
-          <p className="text-slate-600 text-sm leading-relaxed mb-6">
+          <p className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed mb-6">
             {mode === 'register' ? registerSubtitle : 'Sign in to manage or host your reveal.'}
           </p>
 
@@ -182,7 +270,7 @@ function AuthPage() {
             />
 
             {capsLockOn && (
-              <p className="-mt-2 mb-3 text-xs font-medium text-amber-700">
+              <p className="-mt-2 mb-3 text-xs font-medium text-amber-700 dark:text-amber-400">
                 ⇪ Caps Lock is on
               </p>
             )}
@@ -194,12 +282,12 @@ function AuthPage() {
                     <div
                       key={n}
                       className={`h-1.5 rounded-full transition-colors ${
-                        n <= strength.score ? strength.color : 'bg-slate-200'
+                        n <= strength.score ? strength.color : 'bg-slate-200 dark:bg-slate-700'
                       }`}
                     />
                   ))}
                 </div>
-                <p className="text-[11px] text-slate-500">{strength.label}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{strength.label}</p>
               </div>
             )}
 
@@ -221,18 +309,47 @@ function AuthPage() {
               />
             )}
 
-            {error && <Alert variant="error">{error}</Alert>}
+            {isLockedOut ? (
+              <div
+                role="alert"
+                className="my-3 rounded-2xl border border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/55 p-4 text-left"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/70 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <ShieldLockIcon className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-amber-950 dark:text-amber-100">
+                        Sign-in temporarily locked
+                      </p>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 px-2.5 py-0.5 text-xs font-bold text-amber-900 dark:text-amber-200 tabular-nums shrink-0">
+                        <ClockIcon className="w-3 h-3" />
+                        {formatLockCountdown(lockRemainingMs)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-amber-900/85 dark:text-amber-200/85 mt-1 leading-relaxed">
+                      Too many incorrect password attempts. To protect your reveal, please wait 30 minutes before trying again.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              error && <Alert variant="error">{error}</Alert>
+            )}
 
             <button
               type="submit"
-              disabled={loading}
-              className="w-full mt-2 bg-slate-900 text-white font-semibold py-3.5 px-6 rounded-full hover:bg-slate-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+              disabled={loading || isLockedOut}
+              className="w-full mt-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold py-3.5 px-6 rounded-full hover:bg-slate-800 dark:hover:bg-slate-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
             >
               {loading ? (
                 <span className="inline-flex items-center gap-2">
-                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
                   {mode === 'register' ? 'Creating account…' : 'Signing in…'}
                 </span>
+              ) : isLockedOut ? (
+                `Try again in ${formatLockCountdown(lockRemainingMs)}`
               ) : mode === 'register' ? (
                 'Create my reveal'
               ) : (
@@ -242,13 +359,13 @@ function AuthPage() {
           </form>
 
           {mode === 'register' && (
-            <p className="text-slate-500 text-xs mt-5 leading-relaxed">
-              100% free — encrypted &amp; zero tracking. You can change your password or delete your account anytime from Account &amp; Security. By signing up, you agree to our{' '}
-              <Link to="/privacy" className="underline hover:text-slate-900">
+            <p className="text-slate-500 dark:text-slate-400 text-xs mt-5 leading-relaxed">
+              100% free, encrypted, and zero tracking. You can change your password or delete your account anytime from Account &amp; Security. By signing up, you agree to our{' '}
+              <Link to="/privacy" className="underline hover:text-slate-900 dark:hover:text-white">
                 Privacy Policy
               </Link>{' '}
               and{' '}
-              <Link to="/disclaimer" className="underline hover:text-slate-900">
+              <Link to="/disclaimer" className="underline hover:text-slate-900 dark:hover:text-white">
                 Terms of Service
               </Link>
               .
@@ -256,11 +373,11 @@ function AuthPage() {
           )}
 
           {mode === 'login' && (
-            <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Encrypted session · Zero tracking</span>
               <button
                 type="button"
-                className="text-indigo-600 hover:text-indigo-700 font-semibold"
+                className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-semibold"
                 onClick={() => switchMode('register')}
               >
                 New here? Create free reveal

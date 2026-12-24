@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { CalendarIcon, ClockIcon, DownloadIcon } from './Icons';
 import {
   toLocalDateTimeInputs,
   fromLocalDateTimeInputs,
@@ -61,7 +62,7 @@ export default function RevealModeSelector({
 
   return (
     <fieldset className="min-w-0">
-      <legend className="text-slate-900 text-sm font-semibold mb-3">
+      <legend className="text-slate-900 dark:text-white text-sm font-semibold mb-3">
         How should guests reveal?
       </legend>
 
@@ -75,8 +76,8 @@ export default function RevealModeSelector({
                 unavailable ? 'cursor-wait opacity-50' : 'cursor-pointer'
               } ${
                 selected
-                  ? 'border-indigo-500 bg-indigo-50/70 shadow-studio-sm'
-                  : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-white'
+                  ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 shadow-studio-sm'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-white dark:hover:bg-slate-800/80'
               }`}
             >
               <input
@@ -88,27 +89,27 @@ export default function RevealModeSelector({
                 onChange={() => onChangeMode?.(mode.id)}
                 aria-labelledby={`${name}-${mode.id}-title`}
                 aria-describedby={`${name}-${mode.id}-description`}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600 dark:accent-indigo-400"
               />
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5 flex-wrap">
                   <span
                     id={`${name}-${mode.id}-title`}
                     className={`text-sm font-semibold leading-tight ${
-                      selected ? 'text-indigo-950' : 'text-slate-900'
+                      selected ? 'text-indigo-950 dark:text-indigo-100' : 'text-slate-900 dark:text-slate-100'
                     }`}
                   >
                     {mode.title}
                   </span>
                   {mode.badge && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200">
                       {mode.badge}
                     </span>
                   )}
                 </span>
                 <span
                   id={`${name}-${mode.id}-description`}
-                  className="block mt-1 text-xs leading-relaxed text-slate-600"
+                  className="block mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400"
                 >
                   {mode.description}
                 </span>
@@ -120,9 +121,9 @@ export default function RevealModeSelector({
 
       {/* Inline Party Scheduler when 'scheduled' is selected */}
       {!unavailable && revealMode === 'scheduled' && (
-        <div className="mt-3.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 space-y-3.5 animate-fade-in">
+        <div className="mt-3.5 rounded-2xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/40 dark:bg-indigo-950/35 p-4 space-y-3.5 animate-fade-in">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-900">
+            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
               Party Reveal Time {tzLabel ? `(${tzLabel})` : ''}
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -136,7 +137,7 @@ export default function RevealModeSelector({
                   key={preset}
                   type="button"
                   onClick={() => onChangeScheduledAt?.(getPresetScheduleIso(preset))}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 transition-colors"
+                  className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white dark:bg-slate-800/90 border border-indigo-200 dark:border-indigo-700/70 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors"
                 >
                   {label}
                 </button>
@@ -146,7 +147,7 @@ export default function RevealModeSelector({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor={`${name}-date`} className="block text-xs font-medium text-slate-700 mb-1">
+              <label htmlFor={`${name}-date`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Date
               </label>
               <input
@@ -154,11 +155,11 @@ export default function RevealModeSelector({
                 type="date"
                 value={dateVal}
                 onChange={e => handleDateChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/90 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
             <div>
-              <label htmlFor={`${name}-time`} className="block text-xs font-medium text-slate-700 mb-1">
+              <label htmlFor={`${name}-time`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Time
               </label>
               <input
@@ -166,33 +167,36 @@ export default function RevealModeSelector({
                 type="time"
                 value={timeVal}
                 onChange={e => handleTimeChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/90 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
           </div>
 
           {scheduledAt && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-              <span className={isPastSchedule ? 'text-amber-700 font-medium' : 'text-indigo-900 font-medium'}>
+              <span className={`inline-flex items-center gap-1.5 ${isPastSchedule ? 'text-amber-700 dark:text-amber-300 font-medium' : 'text-indigo-900 dark:text-indigo-200 font-medium'}`}>
+                <ClockIcon className="w-3.5 h-3.5 shrink-0" />
                 {isPastSchedule
-                  ? `Scheduled time (${formatScheduledDateTime(scheduledAt)}) has passed — guests can unlock right away.`
-                  : `⏳ Unlocks automatically: ${formatScheduledDateTime(scheduledAt)}`}
+                  ? `Scheduled time (${formatScheduledDateTime(scheduledAt)}) has passed, so guests can unlock right away.`
+                  : `Unlocks automatically: ${formatScheduledDateTime(scheduledAt)}`}
               </span>
               {revealUrl && !isPastSchedule && (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                   <a
                     href={buildGoogleCalendarUrl({ title: eventTitle, startIso: scheduledAt, revealUrl })}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-indigo-700 hover:text-indigo-900 font-semibold underline underline-offset-2"
+                    className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-100 font-semibold underline underline-offset-2"
                   >
-                    + Google Calendar
+                    <CalendarIcon className="w-3.5 h-3.5" />
+                    Google Calendar
                   </a>
                   <button
                     type="button"
                     onClick={() => downloadIcsFile({ title: eventTitle, startIso: scheduledAt, revealUrl })}
-                    className="text-indigo-700 hover:text-indigo-900 font-semibold underline underline-offset-2"
+                    className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-100 font-semibold underline underline-offset-2"
                   >
+                    <DownloadIcon className="w-3.5 h-3.5" />
                     Download .ics
                   </button>
                 </div>
@@ -202,7 +206,7 @@ export default function RevealModeSelector({
         </div>
       )}
 
-      <div aria-live="polite" className="min-h-6 pt-2.5 text-xs text-slate-500">
+      <div aria-live="polite" className="min-h-6 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
         {loading ? (
           'Loading your choice…'
         ) : loadError ? (
@@ -211,13 +215,13 @@ export default function RevealModeSelector({
             <button
               type="button"
               onClick={onReload}
-              className="text-indigo-600 font-semibold underline underline-offset-2 py-1"
+              className="text-indigo-600 dark:text-indigo-400 font-semibold underline underline-offset-2 py-1"
             >
               Load again
             </button>
           </span>
         ) : saveStatus === 'error' ? (
-          <span className="text-rose-600 font-medium">
+          <span className="text-rose-600 dark:text-rose-400 font-medium">
             Your changes haven’t saved.{' '}
             <button
               type="button"

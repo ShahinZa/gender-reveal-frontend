@@ -171,34 +171,34 @@ export const BABY_COUNT_OPTIONS = [
 ];
 
 export const SKIN_TONES = [
-  { id: 'default', modifier: '', label: 'Default' },
-  { id: 'light', modifier: '🏻', label: 'Light' },
-  { id: 'medium-light', modifier: '🏼', label: 'Medium Light' },
-  { id: 'medium', modifier: '🏽', label: 'Medium' },
-  { id: 'medium-dark', modifier: '🏾', label: 'Medium Dark' },
-  { id: 'dark', modifier: '🏿', label: 'Dark' },
+  { id: 'default', modifier: '', label: 'Default', swatch: '#fbbf24' },
+  { id: 'light', modifier: '🏻', label: 'Light', swatch: '#f8d9c0' },
+  { id: 'medium-light', modifier: '🏼', label: 'Medium Light', swatch: '#e4b893' },
+  { id: 'medium', modifier: '🏽', label: 'Medium', swatch: '#c68d63' },
+  { id: 'medium-dark', modifier: '🏾', label: 'Medium Dark', swatch: '#8f5a38' },
+  { id: 'dark', modifier: '🏿', label: 'Dark', swatch: '#593724' },
 ];
 
 export const EMOJI_OPTIONS = {
   boy: [
-    { base: '👦', supportsSkinTone: true },
-    { base: '👶', supportsSkinTone: true },
-    { base: '🧒', supportsSkinTone: true },
-    { base: '👼', supportsSkinTone: true },
-    { base: '🤴', supportsSkinTone: true },
-    { base: '🦁', supportsSkinTone: false },
-    { base: '🚀', supportsSkinTone: false },
-    { base: '⚽', supportsSkinTone: false },
+    { base: '👦', label: 'Boy', supportsSkinTone: true },
+    { base: '👶', label: 'Baby', supportsSkinTone: true },
+    { base: '🧒', label: 'Onesie', supportsSkinTone: true },
+    { base: '👼', label: 'Angel', supportsSkinTone: true },
+    { base: '🤴', label: 'Crown', supportsSkinTone: true },
+    { base: '🦁', label: 'Cub', supportsSkinTone: false },
+    { base: '🚀', label: 'Rocket', supportsSkinTone: false },
+    { base: '⚽', label: 'Sports', supportsSkinTone: false },
   ],
   girl: [
-    { base: '👧', supportsSkinTone: true },
-    { base: '👶', supportsSkinTone: true },
-    { base: '🧒', supportsSkinTone: true },
-    { base: '👼', supportsSkinTone: true },
-    { base: '👸', supportsSkinTone: true },
-    { base: '🦋', supportsSkinTone: false },
-    { base: '🌸', supportsSkinTone: false },
-    { base: '🎀', supportsSkinTone: false },
+    { base: '👧', label: 'Girl', supportsSkinTone: true },
+    { base: '👶', label: 'Baby', supportsSkinTone: true },
+    { base: '🧒', label: 'Onesie', supportsSkinTone: true },
+    { base: '👼', label: 'Angel', supportsSkinTone: true },
+    { base: '👸', label: 'Crown', supportsSkinTone: true },
+    { base: '🦋', label: 'Butterfly', supportsSkinTone: false },
+    { base: '🌸', label: 'Blossom', supportsSkinTone: false },
+    { base: '🎀', label: 'Ribbon', supportsSkinTone: false },
   ],
 };
 

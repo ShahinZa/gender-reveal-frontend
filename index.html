@@ -12,13 +12,13 @@
     <meta name="apple-mobile-web-app-title" content="Baby Reveal" />
     <meta property="og:site_name" content="Baby Reveal Party" />
     <meta property="og:title" content="Baby Reveal Party | Free Online & Scheduled Gender Reveals" />
-    <meta property="og:description" content="Schedule a live online gender reveal with Team Boy vs. Team Girl voting, countdown, music, and confetti — or keep it a surprise for yourselves too. 100% free." />
+    <meta property="og:description" content="Schedule a live online gender reveal with Team Boy vs. Team Girl voting, countdown, music, and confetti, or keep it a surprise for yourselves too. 100% free." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://babyreveal.party/" />
     <meta property="og:image" content="https://babyreveal.party/social-card.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Baby Reveal Party — Free online & scheduled gender reveals." />
+    <meta property="og:image:alt" content="Baby Reveal Party: Free online & scheduled gender reveals." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Baby Reveal Party | Free Online & Scheduled Gender Reveals" />
     <meta name="twitter:description" content="Schedule a live countdown party or keep the answer secret from yourselves too. 100% free & private." />
@@ -87,8 +87,21 @@
         ]
       }
     </script>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('br_theme');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.backgroundColor = '#0b1020';
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#0b1020');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body style="background-color: #f8fafc;">
+  <body class="bg-studio-bg dark:bg-[#0b1020]">
     <noscript>You need to enable JavaScript to run this app.</noscript>
     <div id="root"></div>
     <script type="module" src="/src/index.jsx"></script>

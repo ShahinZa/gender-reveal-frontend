@@ -1,4 +1,5 @@
 import React from 'react';
+import { BabyCountIcon } from './Icons';
 
 export function BoyIcon({ className = '', size = 100 }) {
   return (
@@ -67,9 +68,9 @@ export function BoyGirlIcon({ className = '', size = 88 }) {
   return (
     <div
       className={`flex items-center justify-center ${className}`}
-      style={{ fontSize: size * 0.7 }}
+      style={{ width: size, height: size }}
     >
-      👶
+      <BabyCountIcon count={1} className="w-full h-full text-indigo-400" />
     </div>
   );
 }

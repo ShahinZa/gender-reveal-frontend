@@ -12,6 +12,17 @@ import { Button, Card, Spinner, Alert } from '../components/common';
 import HeartReactions from '../components/HeartReactions';
 import RevealOpeningStage from '../components/RevealOpeningStage';
 import TeamVoteWidget from '../components/TeamVoteWidget';
+import CelebrationStage from '../components/CelebrationStage';
+import {
+  GiftBoxIllustration,
+  AlertTriangleIcon,
+  CalendarIcon,
+  DownloadIcon,
+  VolumeOnIcon,
+  SparklesIcon,
+  PartyIcon,
+  ShieldCheckIcon,
+} from '../components/Icons';
 import {
   THEME_COLORS,
   INTENSITY_SETTINGS,
@@ -49,16 +60,17 @@ const buildAudioUrl = relativePath => {
 };
 
 const getOrCreateVoterId = () => {
+  const key = 'br_voter_id';
   try {
-    const key = 'br_voter_id';
-    let id = localStorage.getItem(key);
+    let id = localStorage.getItem(key) || sessionStorage.getItem(key);
     if (!id) {
       id =
         typeof crypto !== 'undefined' && crypto.randomUUID
           ? `v_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
           : `v_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-      localStorage.setItem(key, id);
     }
+    localStorage.setItem(key, id);
+    sessionStorage.setItem(key, id);
     return id;
   } catch {
     return `v_${Date.now().toString(36)}`;
@@ -115,7 +127,10 @@ function RevealPage() {
 
   // Keepsake download feedback
   const [savingCard, setSavingCard] = useState(false);
+  const [cardSaved, setCardSaved] = useState(false);
   const [cardNotice, setCardNotice] = useState('');
+  const savingCardRef = useRef(false);
+  const cardSavedTimerRef = useRef(null);
 
   // Sound gate state
   const [enablingSound, setEnablingSound] = useState(false);
@@ -506,6 +521,7 @@ function RevealPage() {
       disconnectWebSocket();
       if (cannonsRef.current) clearInterval(cannonsRef.current);
       if (openingTimeoutRef.current) clearTimeout(openingTimeoutRef.current);
+      if (cardSavedTimerRef.current) clearTimeout(cardSavedTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, stopAudio, disconnectWebSocket, isPreviewMode]);
@@ -621,6 +637,10 @@ function RevealPage() {
     setPreferences(userPrefs);
     setIsHost(!!data.isHost);
     if (data.votes) setVotes(data.votes);
+    if (data.myVote) {
+      setMyVote(data.myVote);
+      saveVoteLocally(code, data.myVote);
+    }
     setError('');
 
     const needsLiveRoom = resolvedMode === 'synced' || resolvedMode === 'scheduled' || userPrefs.votingEnabled !== false;
@@ -665,7 +685,7 @@ function RevealPage() {
         return;
       }
 
-      // Latecomer arriving after scheduled time — let them enjoy the full countdown!
+      // Latecomer arriving after scheduled time: let them enjoy the full countdown!
       setScheduleUnlockedBanner(true);
       const needsSound = userPrefs.soundEnabled && !isAudioUnlocked;
       stepRef.current = needsSound ? 'sound-gate' : 'ready';
@@ -695,7 +715,7 @@ function RevealPage() {
     if (checkingStatusRef.current) return;
     checkingStatusRef.current = true;
     try {
-      const data = await genderService.getStatusByCode(code);
+      const data = await genderService.getStatusByCode(code, getOrCreateVoterId());
       if (!data.isHost && !getRevealAccess(code) && !passwordRequired) {
         const check = await authService.checkRevealPassword(code);
         if (check.passwordRequired) {
@@ -730,7 +750,7 @@ function RevealPage() {
     setVerifyingPassword(true);
     try {
       await authService.verifyRevealPassword(code, passwordInput);
-      const data = await genderService.getStatusByCode(code);
+      const data = await genderService.getStatusByCode(code, getOrCreateVoterId());
       showStatus(data);
       setPasswordInput('');
     } catch (err) {
@@ -741,7 +761,7 @@ function RevealPage() {
   };
 
   const handleCastVote = async choice => {
-    if (votingBusy || isPreviewMode) return;
+    if (votingBusy || isPreviewMode || myVote) return;
     setVoteError('');
     setVotingBusy(true);
     // Unlock audio opportunistically on this tap while in scheduled lobby
@@ -752,11 +772,24 @@ function RevealPage() {
     try {
       const voterId = getOrCreateVoterId();
       const res = await genderService.castVote(code, voterId, choice);
-      setMyVote(choice);
-      saveVoteLocally(code, choice);
+      const lockedChoice = res.myVote || choice;
+      setMyVote(lockedChoice);
+      saveVoteLocally(code, lockedChoice);
       if (res.votes) setVotes(res.votes);
     } catch (err) {
-      setVoteError(err.message || 'Could not save vote');
+      if (err?.data?.code === 'ALREADY_VOTED') {
+        if (err.data.myVote) {
+          setMyVote(err.data.myVote);
+          saveVoteLocally(code, err.data.myVote);
+        }
+        if (err.data.votes) setVotes(err.data.votes);
+        setVoteError('');
+      } else if (err?.data?.code === 'VOTING_CLOSED') {
+        if (err.data.votes) setVotes(err.data.votes);
+        setVoteError('Voting is closed because the reveal has already started.');
+      } else {
+        setVoteError(err.message || 'Could not save vote');
+      }
     } finally {
       setVotingBusy(false);
     }
@@ -814,7 +847,8 @@ function RevealPage() {
   };
 
   const handleSaveKeepsake = async () => {
-    if (savingCard) return;
+    if (savingCardRef.current) return;
+    savingCardRef.current = true;
     setSavingCard(true);
     setCardNotice('');
     try {
@@ -825,15 +859,18 @@ function RevealPage() {
         eventTitle: preferences.eventTitle || '',
         customMessage: preferences.customMessage || '',
         themeKey: preferences.theme || 'classic',
-        boyEmoji: preferences.boyEmoji || '👦',
-        girlEmoji: preferences.girlEmoji || '👧',
         votes: votes.total > 0 ? votes : null,
       });
-      if (result === 'downloaded') setCardNotice('Keepsake card saved!');
-      else if (result === 'shared') setCardNotice('Keepsake card shared!');
+      if (result === 'downloaded' || result === 'shared') {
+        setCardSaved(true);
+        setCardNotice(result === 'shared' ? 'Keepsake card shared!' : 'Keepsake PNG downloaded to your device.');
+        clearTimeout(cardSavedTimerRef.current);
+        cardSavedTimerRef.current = setTimeout(() => setCardSaved(false), 3000);
+      }
     } catch {
       setCardNotice('Could not generate card on this device.');
     } finally {
+      savingCardRef.current = false;
       setSavingCard(false);
     }
   };
@@ -918,7 +955,9 @@ function RevealPage() {
                 {preferences.eventTitle}
               </p>
             )}
-            <div className="text-6xl mb-5 animate-float">🎁</div>
+            <div className="flex justify-center mb-4 animate-float">
+              <GiftBoxIllustration className="w-28 h-28" />
+            </div>
             <h1 className="text-2xl md:text-3xl font-bold text-white mb-2">Not Yet!</h1>
             <p className="text-white/65 text-sm mb-2">
               {isScheduled
@@ -958,7 +997,9 @@ function RevealPage() {
       <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
         <div className="relative z-10 w-full max-w-md">
           <Card surface="dark" className="text-center">
-            <div className="text-5xl mb-4">⚠️</div>
+            <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center">
+              <AlertTriangleIcon className="w-7 h-7" />
+            </div>
             <h1 className="text-2xl font-bold text-white mb-3">Let’s try that again</h1>
             <Alert variant="error" surface="dark">{error}</Alert>
             <Button variant="darkSecondary" fullWidth onClick={checkStatus} className="mt-4">
@@ -1056,7 +1097,7 @@ function RevealPage() {
         </div>
         <div className="stars" />
 
-        <div className="relative z-10 w-full max-w-lg text-center space-y-6 pb-20 sm:pb-6">
+        <div className="relative z-10 w-full max-w-lg text-center space-y-6 pb-28 sm:pb-8">
           <div>
             <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3.5 py-1.5 text-xs font-semibold text-indigo-200 mb-4">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -1107,9 +1148,10 @@ function RevealPage() {
               })}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors"
             >
-              📅 Google Calendar
+              <CalendarIcon className="w-3.5 h-3.5" />
+              <span>Google Calendar</span>
             </a>
             <button
               type="button"
@@ -1120,9 +1162,10 @@ function RevealPage() {
                   revealUrl,
                 })
               }
-              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors"
             >
-              ⬇ Download .ics
+              <DownloadIcon className="w-3.5 h-3.5" />
+              <span>Download .ics</span>
             </button>
             {preferences.soundEnabled && (
               <button
@@ -1131,13 +1174,14 @@ function RevealPage() {
                   unlockAudio();
                   primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
                 }}
-                className={`px-4 py-2 rounded-full border text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs font-semibold transition-colors ${
                   isAudioUnlocked
                     ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-200'
                     : 'bg-amber-400 text-slate-900 border-amber-300 hover:bg-amber-300'
                 }`}
               >
-                {isAudioUnlocked ? '🔊 Party sound ready' : '🔊 Tap to enable sound'}
+                <VolumeOnIcon className="w-3.5 h-3.5" />
+                <span>{isAudioUnlocked ? 'Party sound ready' : 'Tap to enable sound'}</span>
               </button>
             )}
           </div>
@@ -1154,28 +1198,37 @@ function RevealPage() {
             />
           )}
 
-          {/* Host Controls */}
+          {/* Host-Only Controls (Clearly marked private to signed-in host) */}
           {isHost ? (
-            <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => startReveal({ forceStart: true })}
-                className="px-5 py-2.5 rounded-full bg-white text-slate-900 font-semibold text-xs sm:text-sm hover:bg-slate-100 transition-colors"
-              >
-                {loading ? 'Starting…' : 'Start Reveal Early'}
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/dashboard')}
-                className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white/85 text-xs sm:text-sm font-medium transition-colors"
-              >
-                Reschedule in Dashboard
-              </button>
+            <div className="w-full max-w-md mx-auto rounded-3xl bg-amber-400/[0.08] border border-amber-300/25 p-4 sm:p-5 backdrop-blur-md text-center space-y-3">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 border border-amber-300/30 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-200">
+                <ShieldCheckIcon className="w-3.5 h-3.5 text-amber-300" />
+                <span>Host Controls · Only visible to you</span>
+              </div>
+              <p className="text-white/65 text-xs leading-relaxed">
+                You&apos;re seeing this because you&apos;re signed in to your host account. Guests only see the countdown and voting poll.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => startReveal({ forceStart: true })}
+                  className="px-5 py-2.5 rounded-full bg-white text-slate-900 font-semibold text-xs sm:text-sm hover:bg-slate-100 shadow-sm transition-colors disabled:opacity-50"
+                >
+                  {loading ? 'Starting…' : 'Start Reveal Early'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/dashboard')}
+                  className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white/90 text-xs sm:text-sm font-medium transition-colors"
+                >
+                  Reschedule in Dashboard
+                </button>
+              </div>
             </div>
           ) : (
             <p className="text-white/45 text-xs">
-              Keep this page open — the countdown and reveal start automatically at zero!
+              Keep this page open. The countdown and reveal start automatically at zero!
             </p>
           )}
         </div>
@@ -1203,71 +1256,96 @@ function RevealPage() {
           <div className="relative z-10 text-center animate-fade-in max-w-md w-full space-y-6 pb-16 sm:pb-0">
             <div>
               {preferences.eventTitle && (
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-300 mb-3">
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-indigo-200 mb-3">
+                  <SparklesIcon className="w-3.5 h-3.5 text-amber-300" />
                   {preferences.eventTitle}
                 </p>
               )}
               {isSynced && isHost && !isPreviewMode && (
-                <div className="inline-flex items-center gap-2 bg-amber-500/20 border border-amber-400/30 rounded-full px-3.5 py-1.5 mb-4">
-                  <span className="text-amber-300 text-xs font-semibold">✨ You are the host</span>
+                <div className="mb-3">
+                  <span className="inline-flex items-center gap-1.5 bg-amber-500/15 border border-amber-400/35 rounded-full px-3.5 py-1.5 text-amber-200 text-xs font-semibold">
+                    <SparklesIcon className="w-3.5 h-3.5 text-amber-300" />
+                    You are the host
+                  </span>
                 </div>
               )}
               {scheduleUnlockedBanner && !isPreviewMode && (
-                <div className="inline-flex items-center gap-2 bg-emerald-500/20 border border-emerald-400/30 rounded-full px-3.5 py-1.5 mb-4">
-                  <span className="text-emerald-200 text-xs font-semibold">🎉 The reveal is unlocked!</span>
+                <div className="mb-3">
+                  <span className="inline-flex items-center gap-1.5 bg-emerald-500/15 border border-emerald-400/35 rounded-full px-3.5 py-1.5 text-emerald-200 text-xs font-semibold">
+                    <PartyIcon className="w-3.5 h-3.5 text-emerald-300" />
+                    The reveal is unlocked!
+                  </span>
                 </div>
               )}
 
-              <h1 className="text-4xl sm:text-6xl font-extrabold text-white mb-3 text-shadow-lg">Ready?</h1>
+              <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-white mb-2.5 text-shadow-lg">
+                Ready?
+              </h1>
               <p className="text-white/70 text-base sm:text-lg">
                 The moment you&apos;ve been waiting for…
               </p>
             </div>
 
             {isSynced && viewerCount > 1 && (
-              <div className="inline-flex items-center gap-2 bg-purple-500/20 border border-purple-400/30 rounded-full px-4 py-1.5">
+              <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 backdrop-blur-md rounded-full px-4 py-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-purple-200 text-sm font-medium">
+                <span className="text-white/85 text-sm font-medium">
                   {viewerCount - 1} {viewerCount - 1 === 1 ? 'guest is' : 'guests are'} watching
                 </span>
               </div>
             )}
 
-            <div className="relative py-2 flex items-center justify-center">
-              <div className="absolute w-36 h-36 rounded-full bg-amber-400/20 blur-3xl animate-pulse" />
-              <div className="relative text-7xl sm:text-8xl animate-float">🎁</div>
+            {/* Luminous Illustrated Gift Box Stage */}
+            <div className="relative py-1 flex items-center justify-center">
+              <div
+                aria-hidden="true"
+                className="absolute w-44 h-44 rounded-full bg-gradient-to-tr from-indigo-500/25 via-amber-400/20 to-pink-500/25 blur-3xl animate-pulse"
+              />
+              <div className="relative rounded-full p-4 bg-white/[0.04] border border-white/10 shadow-[0_0_50px_-10px_rgba(129,140,248,0.45)] animate-float">
+                <GiftBoxIllustration className="w-28 h-28 sm:w-32 sm:h-32" />
+              </div>
             </div>
 
             <div>
               <button
-                className="group relative overflow-hidden bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-amber-950 font-bold py-4 px-10 text-xl sm:py-5 sm:px-14 sm:text-2xl rounded-full shadow-xl shadow-amber-400/30 hover:shadow-2xl hover:shadow-amber-400/50 transition-all hover:scale-105 disabled:opacity-50"
+                className="group relative overflow-hidden bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 text-slate-950 font-extrabold py-4 px-10 text-lg sm:py-4.5 sm:px-12 sm:text-xl rounded-full shadow-[0_14px_40px_-8px_rgba(251,191,36,0.55)] ring-1 ring-white/40 hover:shadow-[0_18px_50px_-6px_rgba(251,191,36,0.7)] transition-all hover:scale-[1.03] active:scale-[0.98] disabled:opacity-50"
                 onClick={() => startReveal()}
                 disabled={loading}
               >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700"
+                />
                 <span className="relative flex items-center justify-center gap-2.5 whitespace-nowrap">
                   {loading ? (
-                    <span className="inline-block w-7 h-7 border-4 border-amber-950/30 border-t-amber-950 rounded-full animate-spin" />
+                    <span className="inline-block w-6 h-6 border-[3px] border-slate-900/25 border-t-slate-900 rounded-full animate-spin" />
                   ) : (
-                    'Reveal Now'
+                    <>
+                      <SparklesIcon className="w-5 h-5" />
+                      <span>Reveal Now</span>
+                    </>
                   )}
                 </span>
               </button>
 
               {preferences.soundEnabled && audioStatus !== 'idle' && (
-                <div className="flex items-center justify-center gap-1.5 mt-3">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      audioStatus === 'loading' ? 'bg-amber-400/80 animate-pulse' : 'bg-emerald-400/80'
-                    }`}
-                  />
-                  <span className="text-[11px] text-white/45">
-                    {audioStatus === 'loading'
-                      ? 'Loading sounds'
-                      : audioStatus === 'error'
-                        ? 'Sound unavailable — reveal still works'
-                        : audioStatus === 'fallback'
-                          ? 'Using default sounds'
-                          : 'Sounds ready'}
+                <div className="flex items-center justify-center mt-3.5">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.07] border border-white/10 px-3 py-1 text-[11px] font-medium text-white/65">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        audioStatus === 'loading' ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'
+                      }`}
+                    />
+                    <VolumeOnIcon className="w-3.5 h-3.5 text-white/55" />
+                    <span>
+                      {audioStatus === 'loading'
+                        ? 'Loading sounds'
+                        : audioStatus === 'error'
+                          ? 'Sound unavailable (reveal still works)'
+                          : audioStatus === 'fallback'
+                            ? 'Using default sounds'
+                            : 'Sounds ready'}
+                    </span>
                   </span>
                 </div>
               )}
@@ -1299,10 +1377,12 @@ function RevealPage() {
                   {preferences.eventTitle}
                 </p>
               )}
-              <div className="text-6xl mb-4 animate-float">🎁</div>
+              <div className="flex justify-center mb-4 animate-float">
+                <GiftBoxIllustration className="w-28 h-28" />
+              </div>
               <h1 className="text-4xl md:text-5xl font-extrabold text-white mb-3">Get ready...</h1>
               <p className="text-white/65 text-base">
-                The big moment is coming! Stay on this page — the reveal will start automatically.
+                The big moment is coming! Stay on this page and the reveal will start automatically.
               </p>
             </div>
 
@@ -1378,154 +1458,53 @@ function RevealPage() {
 
   // Final Reveal Celebration
   if (step === 'reveal') {
-    const { isBoy, outcome, backgrounds, displayValues } = revealTheme;
+    const { outcome, backgrounds, displayValues } = revealTheme;
     const isLiveRoom = (preferences.revealMode === 'synced' || preferences.revealMode === 'scheduled') && !isPreviewMode;
     const winningVotes = votes?.[outcome] || 0;
     const winningPct = votes?.total > 0 ? Math.round((winningVotes / votes.total) * 100) : null;
     const guessedRight = myVote && myVote === outcome;
 
+    const liveViewerPill =
+      isLiveRoom && viewerCount > 1 ? (
+        <div className="fixed left-6 z-40" style={{ bottom: 'max(2rem, calc(env(safe-area-inset-bottom) + 0.75rem))' }}>
+          <div className="relative w-14 h-14 bg-white/15 backdrop-blur-md border border-white/20 rounded-full flex flex-col items-center justify-center shadow-lg">
+            <span className="text-white font-bold text-lg leading-none tabular-nums">{viewerCount}</span>
+            <div className="flex items-center gap-1 mt-0.5">
+              <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <span className="text-emerald-300 text-[8px] font-semibold tracking-wide">LIVE</span>
+            </div>
+          </div>
+        </div>
+      ) : null;
+
     return (
-      <div
-        className={`min-h-viewport reveal-stage relative overflow-hidden flex flex-col items-center justify-center px-4 py-16 bg-gradient-to-br ${backgrounds.main}`}
-      >
-        <PreviewBadge isPreviewMode={isPreviewMode} />
-        <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isLiveRoom} />
-
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className={`absolute top-20 left-10 w-72 h-72 ${backgrounds.glow} rounded-full blur-3xl animate-pulse`} />
-          <div className={`absolute bottom-20 right-10 w-96 h-96 ${backgrounds.glow} rounded-full blur-3xl animate-pulse`} />
-        </div>
-
-        <div className="relative z-10 text-center max-w-2xl w-full">
-          {displayValues.eventTitle && (
-            <p className="inline-block rounded-full bg-white/15 border border-white/20 px-4 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-white/90 mb-5">
-              {displayValues.eventTitle}
-            </p>
-          )}
-
-          <p className="text-2xl md:text-3xl font-semibold mb-6 animate-float-up text-white/85">
-            {displayValues.eyebrow}
-          </p>
-
-          {/* Sequential Baby Emojis (supports single, twins, mixed twins/triplets!) */}
-          <div className={`flex justify-center flex-wrap mb-6 ${displayValues.babyCount > 1 ? 'gap-3 md:gap-5' : ''}`}>
-            {displayValues.emojis.map((em, i) => (
-              <span
-                key={i}
-                className={`animate-burst-in inline-block ${
-                  displayValues.babyCount === 1
-                    ? 'text-9xl md:text-[12rem]'
-                    : displayValues.babyCount === 2
-                      ? 'text-8xl md:text-[10rem]'
-                      : 'text-7xl md:text-9xl'
-                }`}
-                style={{ animationDelay: `${i * 0.14}s`, animationFillMode: 'both' }}
-              >
-                {em}
-              </span>
-            ))}
-          </div>
-
-          <h1
-            className={`${
-              displayValues.headline.length > 10 ? 'text-4xl sm:text-6xl md:text-7xl' : 'text-6xl md:text-8xl'
-            } font-extrabold mb-6 text-shadow-lg animate-float-up text-white`}
-            style={{ animationDelay: '0.2s' }}
-          >
-            {displayValues.headline}
-          </h1>
-
-          {/* Heart trio */}
-          <div className="flex items-center justify-center gap-3 mb-6">
-            {displayValues.celebrationEmojis.map((emoji, i) => (
-              <span key={i} className="text-3xl">
-                {emoji}
-              </span>
-            ))}
-          </div>
-
-          <p
-            className="text-3xl md:text-4xl font-script mb-8 animate-float-up text-white/95"
-            style={{ animationDelay: '0.35s' }}
-          >
-            {displayValues.customMessage}
-          </p>
-
-          {/* Poll Winner Celebration Banner */}
-          {winningPct !== null && (
-            <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-black/25 border border-white/15 px-4 py-2.5 mb-8 text-xs sm:text-sm text-white/90">
-              {guessedRight && <span className="font-bold text-amber-300">🏆 You called it!</span>}
-              <span>
-                <strong>{winningPct}%</strong> of guests guessed right ({votes.total}{' '}
-                {votes.total === 1 ? 'vote' : 'votes'})
-              </span>
-            </div>
-          )}
-
-          {/* Action Buttons: More Confetti · Save Keepsake Card · Replay */}
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              className={`py-3 px-6 rounded-full font-semibold text-sm sm:text-base text-white transition-all hover:scale-105 ${
-                isBoy
-                  ? 'bg-blue-500/35 hover:bg-blue-500/50 border border-blue-200/40'
-                  : 'bg-pink-500/35 hover:bg-pink-500/50 border border-pink-200/40'
-              }`}
-              onClick={() => triggerConfetti(outcome, false)}
-            >
-              ✨ More Confetti!
-            </button>
-
-            <button
-              type="button"
-              disabled={savingCard}
-              onClick={handleSaveKeepsake}
-              className="py-3 px-6 rounded-full font-semibold text-sm sm:text-base bg-white text-slate-900 hover:bg-slate-100 shadow-lg transition-all hover:scale-105 disabled:opacity-60"
-            >
-              {savingCard ? 'Creating card…' : '🖼️ Save Keepsake Card'}
-            </button>
-
-            <button
-              type="button"
-              onClick={replayReveal}
-              className="py-3 px-5 rounded-full font-semibold text-sm sm:text-base bg-white/15 hover:bg-white/25 text-white border border-white/25 transition-all"
-            >
-              ↺ Replay
-            </button>
-          </div>
-
-          {cardNotice && (
-            <p role="status" className="text-xs text-white/80 mt-3">
-              {cardNotice}
-            </p>
-          )}
-
-          {/* Organic Viral Footer CTA for Guests */}
-          {!isPreviewMode && (
-            <div className="mt-12">
-              <Link
-                to="/"
-                className="inline-flex items-center gap-1.5 rounded-full bg-black/25 hover:bg-black/35 border border-white/15 px-4 py-2 text-xs text-white/75 hover:text-white transition-colors"
-              >
-                Hosted free on <strong className="text-white">babyreveal.party</strong> · Create your own reveal →
-              </Link>
-            </div>
-          )}
-        </div>
-
-        {/* Live Viewer Badge */}
-        {isLiveRoom && viewerCount > 1 && (
-          <div className="fixed left-6 z-40" style={{ bottom: 'max(2rem, calc(env(safe-area-inset-bottom) + 0.75rem))' }}>
-            <div className="relative w-14 h-14 bg-white/15 backdrop-blur-md border border-white/20 rounded-full flex flex-col items-center justify-center shadow-lg">
-              <span className="text-white font-bold text-lg leading-none tabular-nums">{viewerCount}</span>
-              <div className="flex items-center gap-1 mt-0.5">
-                <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                <span className="text-emerald-300 text-[8px] font-semibold tracking-wide">LIVE</span>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      <CelebrationStage
+        outcome={outcome}
+        genderList={displayValues.genderList}
+        eyebrow={displayValues.eyebrow}
+        headline={displayValues.headline}
+        customMessage={displayValues.customMessage}
+        eventTitle={displayValues.eventTitle}
+        boyIconKey={preferences.boyEmoji || 'boy'}
+        girlIconKey={preferences.girlEmoji || 'girl'}
+        bgClass={backgrounds.main}
+        glowClass={backgrounds.glow}
+        badge={<PreviewBadge isPreviewMode={isPreviewMode} />}
+        reactions={<HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isLiveRoom} />}
+        liveBadge={liveViewerPill}
+        pollResult={
+          winningPct !== null
+            ? { winningPct, totalVotes: votes.total, guessedRight }
+            : null
+        }
+        onMoreConfetti={() => triggerConfetti(outcome, false)}
+        onSaveKeepsake={handleSaveKeepsake}
+        savingCard={savingCard}
+        cardSaved={cardSaved}
+        cardNotice={cardNotice}
+        onReplay={replayReveal}
+        showViralFooter={!isPreviewMode}
+      />
     );
   }
 

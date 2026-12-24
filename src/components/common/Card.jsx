@@ -10,7 +10,7 @@ const Card = ({
   const surfaceClasses =
     surface === 'dark'
       ? 'bg-white/10 backdrop-blur-xl rounded-3xl border border-white/15 shadow-2xl p-7 sm:p-8 text-white'
-      : 'bg-white rounded-3xl border border-slate-200/90 shadow-studio p-6 sm:p-8 text-slate-900';
+      : 'bg-white dark:bg-[#131b2e] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-studio p-6 sm:p-8 text-slate-900 dark:text-slate-100';
   const animateClass = animate ? 'animate-fade-in' : '';
 
   return (

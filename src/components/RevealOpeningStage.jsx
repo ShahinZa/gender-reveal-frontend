@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { SparklesIcon, HeartSolidIcon } from './Icons';
 
 /**
  * RevealOpeningStage
@@ -134,7 +135,7 @@ const RevealOpeningStage = ({
             transition={{ duration: 1.15, times: [0, 0.35, 1], ease: [0.22, 1, 0.36, 1] }}
           >
             <span className="text-white/90 text-xs font-semibold uppercase tracking-[0.2em]">The secret is out</span>
-            <span className="text-4xl mt-2">✨</span>
+            <SparklesIcon className="w-9 h-9 text-white mt-2" />
           </motion.div>
 
           {/* Envelope front pocket */}
@@ -161,12 +162,12 @@ const RevealOpeningStage = ({
 
           {/* Wax seal popping off */}
           <motion.div
-            className="absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 shadow-lg flex items-center justify-center text-white font-bold text-lg border-2 border-amber-200"
+            className="absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 shadow-lg flex items-center justify-center text-white border-2 border-amber-200"
             initial={{ scale: 1, opacity: 1 }}
             animate={{ scale: [1, 1.35, 0], opacity: [1, 1, 0] }}
             transition={{ duration: 0.45, delay: 0.08 }}
           >
-            ♥
+            <HeartSolidIcon className="w-5 h-5" />
           </motion.div>
         </motion.div>
       </div>

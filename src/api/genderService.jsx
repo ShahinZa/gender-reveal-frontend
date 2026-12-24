@@ -6,8 +6,10 @@ import { revealHeaders } from './revealAccess';
  * Handles gender-related API calls
  */
 const genderService = {
-  async getStatusByCode(code) {
-    return apiClient.get(`/api/status/${encodeURIComponent(code)}`, true, revealHeaders(code));
+  async getStatusByCode(code, voterId = null) {
+    const headers = { ...revealHeaders(code) };
+    if (voterId) headers['X-Voter-Id'] = voterId;
+    return apiClient.get(`/api/status/${encodeURIComponent(code)}`, true, headers);
   },
 
   async getMyStatus() {
@@ -15,7 +17,7 @@ const genderService = {
   },
 
   /**
-   * Set gender (secret keeper action) — supports single gender string or array for twins/triplets
+   * Set gender (secret keeper action). Supports single gender string or array for twins/triplets.
    */
   async setGender(code, genderOrGenders) {
     const payload = Array.isArray(genderOrGenders)

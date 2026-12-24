@@ -23,7 +23,7 @@ const Input = ({
       {label && (
         <label
           htmlFor={inputId}
-          className={`block text-sm font-medium mb-1.5 ${isDark ? 'text-white/75' : 'text-slate-700'}`}
+          className={`block text-sm font-medium mb-1.5 ${isDark ? 'text-white/75' : 'text-slate-700 dark:text-slate-200'}`}
         >
           {label}
         </label>
@@ -43,8 +43,8 @@ const Input = ({
                 ? 'bg-white/10 text-white placeholder-white/40 border-red-400/60 focus:border-red-400 focus:ring-red-400/25'
                 : 'bg-white/10 text-white placeholder-white/40 border-white/20 focus:border-white/40 focus:ring-white/20'
               : error
-                ? 'bg-white text-slate-900 placeholder-slate-400 border-red-400 focus:border-red-500 focus:ring-red-500/20'
-                : 'bg-white text-slate-900 placeholder-slate-400 border-slate-300 hover:border-slate-400 focus:border-indigo-500 focus:ring-indigo-500/20'
+                ? 'bg-white dark:bg-slate-900/90 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 border-red-400 dark:border-red-500/80 focus:border-red-500 focus:ring-red-500/20'
+                : 'bg-white dark:bg-slate-900/90 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-indigo-500/20'
           }`}
           {...props}
         />
@@ -56,7 +56,7 @@ const Input = ({
             aria-label={showPassword ? 'Hide password' : 'Show password'}
             aria-pressed={showPassword}
             className={`absolute right-1 top-1/2 -translate-y-1/2 p-2.5 rounded-lg transition-colors ${
-              isDark ? 'text-white/60 hover:text-white' : 'text-slate-400 hover:text-slate-700'
+              isDark ? 'text-white/60 hover:text-white' : 'text-slate-400 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             {showPassword ? (
@@ -74,12 +74,12 @@ const Input = ({
       </div>
 
       {hint && !error && (
-        <p id={`${inputId}-hint`} className={`text-xs mt-1.5 ${isDark ? 'text-white/55' : 'text-slate-500'}`}>
+        <p id={`${inputId}-hint`} className={`text-xs mt-1.5 ${isDark ? 'text-white/55' : 'text-slate-500 dark:text-slate-400'}`}>
           {hint}
         </p>
       )}
       {error && (
-        <p id={`${inputId}-error`} role="alert" className={`flex items-center gap-1.5 text-xs mt-1.5 ${isDark ? 'text-red-300' : 'text-red-600'}`}>
+        <p id={`${inputId}-error`} role="alert" className={`flex items-center gap-1.5 text-xs mt-1.5 ${isDark ? 'text-red-300' : 'text-red-600 dark:text-rose-400'}`}>
           <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
           </svg>

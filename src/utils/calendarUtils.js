@@ -84,7 +84,7 @@ export const buildGoogleCalendarUrl = ({ title, startIso, revealUrl }) => {
   const start = new Date(startIso);
   if (Number.isNaN(start.getTime())) return '#';
   const end = new Date(start.getTime() + 30 * 60 * 1000);
-  const eventName = title ? `${title} — Gender Reveal` : 'Baby Gender Reveal Party';
+  const eventName = title ? `${title} | Gender Reveal` : 'Baby Gender Reveal Party';
   const details = `Join the live countdown and cast your Team Boy or Team Girl vote!\n\nOpen the reveal: ${revealUrl}`;
 
   const params = new URLSearchParams({
@@ -101,7 +101,7 @@ export const downloadIcsFile = ({ title, startIso, revealUrl }) => {
   const start = new Date(startIso);
   if (Number.isNaN(start.getTime())) return;
   const end = new Date(start.getTime() + 30 * 60 * 1000);
-  const eventName = title ? `${title} — Gender Reveal` : 'Baby Gender Reveal Party';
+  const eventName = title ? `${title} | Gender Reveal` : 'Baby Gender Reveal Party';
   const description = `Join the live countdown and cast your vote! Open: ${revealUrl}`;
 
   const ics = [

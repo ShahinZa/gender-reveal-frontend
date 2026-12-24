@@ -35,7 +35,7 @@ export const buildGuestInviteMessage = ({
 export const buildKeeperInviteMessage = ({ eventTitle, doctorUrl }) => {
   const titlePart = eventTitle ? ` for ${eventTitle}` : '';
   return [
-    `Hi! You're our official Secret Keeper${titlePart} 🤫`,
+    `Hi! You're our official Secret Keeper${titlePart}.`,
     '',
     'Open this private link, select the gender, and tap confirm. It stays completely hidden from us until our reveal party!',
     doctorUrl,

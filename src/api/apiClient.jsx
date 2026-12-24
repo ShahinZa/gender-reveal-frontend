@@ -16,7 +16,13 @@ class ApiClient {
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (includeAuth && this.getToken()) headers.Authorization = `Bearer ${this.getToken()}`;
     try {
-      const response = await fetch(`${this.baseUrl}${endpoint}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal });
+      const response = await fetch(`${this.baseUrl}${endpoint}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: 'include',
+        signal: controller.signal,
+      });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
         const message = typeof data?.error === 'string' ? data.error : typeof data?.message === 'string' ? data.message : response.status >= 500 ? 'The service is temporarily unavailable. Please try again.' : 'Unable to complete this request. Please try again.';

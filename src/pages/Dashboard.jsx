@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../context/AuthContext';
@@ -6,12 +7,37 @@ import RevealSettings from '../components/RevealSettings';
 import RevealModeSelector from '../components/RevealModeSelector';
 import BrandLogo from '../components/BrandLogo';
 import AccountMenu from '../components/AccountMenu';
+import ThemeToggle from '../components/ThemeToggle';
 import Footer from '../components/Footer';
+import {
+  CalendarIcon,
+  ShieldLockIcon,
+  LockIcon,
+  GiftIcon,
+  ClockIcon,
+  PartyIcon,
+  GenderEmblemIcon,
+  BabyCountIcon,
+  PollIcon,
+  CheckIcon,
+  CloseIcon,
+  EyeIcon,
+  EyeOffIcon,
+  ShieldCheckIcon,
+} from '../components/Icons';
 import authService from '../api/authService';
 import genderService from '../api/genderService';
 import useDialog from '../hooks/useDialog';
 import { BABY_COUNT_OPTIONS, summarizeGenderOutcome } from '../constants/revealThemes';
-import { formatScheduledDateTime, buildGoogleCalendarUrl, downloadIcsFile } from '../utils/calendarUtils';
+import {
+  formatScheduledDateTime,
+  buildGoogleCalendarUrl,
+  downloadIcsFile,
+  toLocalDateTimeInputs,
+  fromLocalDateTimeInputs,
+  getPresetScheduleIso,
+  getLocalTimezoneLabel,
+} from '../utils/calendarUtils';
 import {
   buildGuestInviteMessage,
   buildKeeperInviteMessage,
@@ -48,6 +74,7 @@ function Dashboard() {
   const [hostSaving, setHostSaving] = useState(false);
   const [hostError, setHostError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showInlineSchedule, setShowInlineSchedule] = useState(false);
 
   // Copy / QR / Feedback state
   const [copied, setCopied] = useState(null);
@@ -66,6 +93,7 @@ function Dashboard() {
   // Guest password protection state
   const [passwordEnabled, setPasswordEnabled] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
+  const [showPasswordChars, setShowPasswordChars] = useState(false);
   const [showPasswordSection, setShowPasswordSection] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordError, setPasswordError] = useState('');
@@ -109,7 +137,7 @@ function Dashboard() {
         .then(data => {
           if (data.success) {
             setPasswordEnabled(data.enabled);
-            setShowPasswordSection(data.enabled);
+            setShowPasswordSection(false);
           }
         })
         .catch(() => {});
@@ -164,6 +192,7 @@ function Dashboard() {
     setHostSaving(true);
     setHostError('');
     try {
+      await revealSettingsRef.current?.flush();
       const payload = hostBabyCount === 1 ? hostChoices[0] : hostChoices;
       await genderService.hostSetGender(payload);
       await refreshStatus();
@@ -194,24 +223,45 @@ function Dashboard() {
     }
   };
 
-  const handlePasswordSave = async () => {
-    if (showPasswordSection && passwordInput.length < 4) {
-      setPasswordError('Password must be at least 4 characters');
+  const handlePasswordSave = async e => {
+    e?.preventDefault?.();
+    const trimmed = passwordInput.trim();
+    if (trimmed.length < 4) {
+      setPasswordError('Password must be at least 4 characters.');
       return;
     }
     setPasswordError('');
     setPasswordSaving(true);
     try {
-      const result = await authService.setRevealPassword(
-        showPasswordSection ? passwordInput : null,
-        showPasswordSection
-      );
+      const result = await authService.setRevealPassword(trimmed, true);
       if (result.success) {
-        setPasswordEnabled(result.enabled);
-        if (!result.enabled) setPasswordInput('');
+        setPasswordEnabled(true);
+        setShowPasswordSection(false);
+        setPasswordInput('');
+        setShowPasswordChars(false);
+        setFeedback('Guest password saved! Guests will need it to open your reveal link.');
       }
     } catch (err) {
-      setPasswordError(err.message || 'Failed to save');
+      setPasswordError(err.message || 'Failed to save guest password.');
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const handlePasswordRemove = async () => {
+    setPasswordSaving(true);
+    setPasswordError('');
+    try {
+      const res = await authService.setRevealPassword(null, false);
+      if (res.success) {
+        setPasswordEnabled(false);
+        setShowPasswordSection(false);
+        setPasswordInput('');
+        setShowPasswordChars(false);
+        setFeedback('Guest password removed.');
+      }
+    } catch (err) {
+      setPasswordError(err.message || 'Could not remove guest password.');
     } finally {
       setPasswordSaving(false);
     }
@@ -295,18 +345,18 @@ function Dashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-viewport bg-studio-bg flex items-center justify-center">
-        <div className="w-10 h-10 border-[3px] border-slate-200 border-t-slate-900 rounded-full animate-spin" />
+      <div className="min-h-viewport bg-studio-bg dark:bg-[#0b1020] flex items-center justify-center">
+        <div className="w-10 h-10 border-[3px] border-slate-200 dark:border-slate-700 border-t-slate-900 dark:border-t-white rounded-full animate-spin" />
       </div>
     );
   }
 
   if (authError && !user) {
     return (
-      <div className="min-h-viewport bg-studio-bg flex items-center justify-center p-5">
+      <div className="min-h-viewport bg-studio-bg dark:bg-[#0b1020] flex items-center justify-center p-5">
         <div className="studio-card p-8 max-w-sm w-full text-center">
-          <h1 className="text-2xl font-bold text-slate-900 mb-2">Let’s reconnect</h1>
-          <p role="alert" className="text-slate-600 text-sm mb-6">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white mb-2">Let’s reconnect</h1>
+          <p role="alert" className="text-slate-600 dark:text-slate-300 text-sm mb-6">
             {authError} Your sign-in is saved.
           </p>
           <button onClick={retryAuth} className="btn-primary w-full">
@@ -322,42 +372,63 @@ function Dashboard() {
   const hostPickedAll = hostChoices.length === hostBabyCount && hostChoices.every(Boolean);
   const hostPreviewSummary = hostPickedAll ? summarizeGenderOutcome(hostChoices) : null;
   const totalVotes = status?.votes?.total || 0;
+  const inlineDateParts = toLocalDateTimeInputs(revealState.scheduledAt);
+  const localTzLabel = getLocalTimezoneLabel();
+
+  const applyInlineScheduleIso = iso => {
+    if (!iso) return;
+    if (revealState.revealMode !== 'scheduled') {
+      revealSettingsRef.current?.setRevealMode('scheduled');
+    }
+    revealSettingsRef.current?.setScheduledAt(iso);
+    setRevealState(prev => ({
+      ...prev,
+      revealMode: 'scheduled',
+      syncedReveal: false,
+      scheduledAt: iso,
+      saveStatus: 'pending',
+      saveError: '',
+    }));
+  };
 
   return (
-    <div className="min-h-viewport bg-studio-bg text-slate-900 flex flex-col">
+    <div className="min-h-viewport bg-studio-bg dark:bg-[#0b1020] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
       {/* Studio Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#0b1020]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="hover:opacity-85 transition-opacity"
+            className="hover:opacity-85 transition-opacity shrink-0"
             aria-label="Back to home"
           >
             <BrandLogo size="sm" />
           </button>
 
-          <AccountMenu
-            user={user}
-            status={status}
-            onSignOut={async () => {
-              signingOutRef.current = true;
-              await logout(false);
-              navigate('/?signedOut=1');
-            }}
-            onSignOutAll={async () => {
-              signingOutRef.current = true;
-              await logout(true);
-              navigate('/auth?mode=login&signedOut=1');
-            }}
-            onChangePassword={changePassword}
-            onRegenerateCodes={regenerateCodes}
-            onDeleteAccount={async password => {
-              signingOutRef.current = true;
-              await deleteAccount(password);
-              navigate('/?signedOut=1');
-            }}
-          />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ThemeToggle />
+            <AccountMenu
+              user={user}
+              status={status}
+              onSignOut={async () => {
+                signingOutRef.current = true;
+                await logout(false);
+                navigate('/?signedOut=1');
+              }}
+              onSignOutAll={async () => {
+                signingOutRef.current = true;
+                await logout(true);
+                navigate('/auth?mode=login&signedOut=1');
+              }}
+              onChangePassword={changePassword}
+              onRegenerateCodes={regenerateCodes}
+              onDeleteAccount={async password => {
+                signingOutRef.current = true;
+                await deleteAccount(password);
+                navigate('/?signedOut=1');
+              }}
+            />
+          </div>
         </div>
       </header>
 
@@ -365,10 +436,10 @@ function Dashboard() {
         {/* Page Heading + Status Pill */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">Your Gender Reveal</h1>
-            <p className="text-slate-600 text-sm mt-1">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">Your Gender Reveal</h1>
+            <p className="text-slate-600 dark:text-slate-300 text-sm mt-1">
               {status?.isRevealed
-                ? 'Congratulations! The big moment has happened. 🎉'
+                ? 'Congratulations! The big moment has happened.'
                 : status?.isSet
                   ? isScheduledMode
                     ? `All set! Scheduled for ${formatScheduledDateTime(revealState.scheduledAt)}.`
@@ -379,10 +450,10 @@ function Dashboard() {
           <span
             className={`inline-flex items-center gap-1.5 self-start sm:self-auto rounded-full px-3.5 py-1.5 text-xs font-semibold border ${
               status?.isRevealed
-                ? 'bg-pink-50 border-pink-200 text-pink-800'
+                ? 'bg-pink-50 dark:bg-pink-950/60 border-pink-200 dark:border-pink-800/80 text-pink-800 dark:text-pink-200'
                 : status?.isSet
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-amber-50 border-amber-200 text-amber-800'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/80 text-amber-800 dark:text-amber-200'
             }`}
           >
             <span
@@ -396,7 +467,7 @@ function Dashboard() {
 
         {/* Inline Event Title Bar */}
         <div className="studio-card px-4 py-3 sm:px-5 mb-5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-          <label htmlFor="event-title-input" className="text-xs font-semibold uppercase tracking-wider text-slate-500 shrink-0">
+          <label htmlFor="event-title-input" className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
             Party Title
           </label>
           <input
@@ -406,21 +477,21 @@ function Dashboard() {
             disabled={revealState.loading}
             value={revealState.eventTitle || ''}
             onChange={e => revealSettingsRef.current?.setEventTitle(e.target.value)}
-            placeholder="e.g. Baby Smith's Big Reveal (optional)"
-            className="flex-1 bg-transparent text-slate-900 placeholder-slate-400 text-sm font-medium focus:outline-none py-1 disabled:opacity-50"
+            placeholder="e.g. Our Little Miracle's Reveal (optional)"
+            className="flex-1 bg-transparent text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm font-medium focus:outline-none py-1 disabled:opacity-50"
           />
           {revealState.eventTitle && (
-            <span className="text-[11px] text-slate-400 hidden sm:inline shrink-0">Shown on guest lobby &amp; card</span>
+            <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline shrink-0">Shown on guest lobby &amp; card</span>
           )}
         </div>
 
         {feedback && (
-          <p role="status" className="rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3 mb-5 text-sm text-indigo-900 font-medium">
+          <p role="status" className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-4 py-3 mb-5 text-sm text-indigo-900 dark:text-indigo-200 font-medium">
             {feedback}
           </p>
         )}
         {statusError && (
-          <div role="alert" className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 mb-5 text-sm text-amber-900">
+          <div role="alert" className="rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/80 px-4 py-3 mb-5 text-sm text-amber-900 dark:text-amber-200">
             Status couldn’t refresh: {statusError}{' '}
             <button className="underline font-semibold ml-2 min-h-10" onClick={handleRefresh}>
               Try again
@@ -430,10 +501,12 @@ function Dashboard() {
 
         {/* STEP 1 CARD: Answer Status / Dual Setup Flow */}
         {status?.isRevealed ? (
-          <section className="studio-card p-6 sm:p-8 mb-6 text-center bg-gradient-to-b from-pink-50/50 to-white border-pink-200/80">
-            <div className="text-4xl mb-3" aria-hidden="true">🎉</div>
-            <h2 className="text-slate-900 font-bold text-xl sm:text-2xl mb-1.5">You&apos;ve revealed!</h2>
-            <p className="text-slate-600 text-sm mb-5 max-w-md mx-auto">
+          <section className="studio-card p-6 sm:p-8 mb-6 text-center bg-gradient-to-b from-pink-50/50 to-white dark:from-pink-950/35 dark:to-[#131b2e] border-pink-200/80 dark:border-pink-900/70">
+            <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-pink-100 dark:bg-pink-900/60 text-pink-600 dark:text-pink-300 flex items-center justify-center">
+              <PartyIcon className="w-6 h-6" />
+            </div>
+            <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-1.5">You&apos;ve revealed!</h2>
+            <p className="text-slate-600 dark:text-slate-300 text-sm mb-5 max-w-md mx-auto">
               Hope it was magical! Your reveal link stays active for 60 days so late family members can still watch and download the keepsake card.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2.5 mb-3">
@@ -447,23 +520,30 @@ function Dashboard() {
               <button
                 type="button"
                 onClick={() => copyLink('reveal')}
-                className="btn-secondary text-sm py-2.5 px-5"
+                className="btn-secondary text-sm py-2.5 px-5 inline-flex items-center gap-1.5"
               >
-                {copied === 'reveal' ? '✓ Copied' : 'Share reveal link'}
+                {copied === 'reveal' ? (
+                  <>
+                    <CheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <span>Share reveal link</span>
+                )}
               </button>
               {status?.setBy === 'host' && (
                 <button
                   type="button"
                   onClick={() => setConfirmReset(true)}
-                  className="text-xs font-semibold text-slate-500 hover:text-rose-600 px-3 py-2"
+                  className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-3 py-2"
                 >
                   Start a fresh reveal
                 </button>
               )}
             </div>
             {confirmReset && (
-              <div className="mt-4 p-4 rounded-2xl bg-rose-50 border border-rose-200 max-w-md mx-auto text-sm">
-                <p className="text-rose-900 font-medium mb-3">
+              <div className="mt-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 max-w-md mx-auto text-sm">
+                <p className="text-rose-900 dark:text-rose-200 font-medium mb-3">
                   Reset this reveal and clear votes so you can run a new one?
                 </p>
                 <div className="flex justify-center gap-2">
@@ -483,23 +563,122 @@ function Dashboard() {
             )}
           </section>
         ) : status?.isSet && !hostEditing ? (
-          <section className="studio-card p-6 sm:p-8 mb-6 bg-gradient-to-b from-emerald-50/55 to-white border-emerald-200/80 text-center">
-            <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl">
-              {isScheduledMode ? '⏳' : '🎁'}
+          <section className="studio-card p-6 sm:p-8 mb-6 bg-gradient-to-b from-emerald-50/55 to-white dark:from-emerald-950/35 dark:to-[#131b2e] border-emerald-200/80 dark:border-emerald-900/70 text-center">
+            <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+              {isScheduledMode ? <ClockIcon className="w-6 h-6" /> : <GiftIcon className="w-6 h-6" />}
             </div>
-            <h2 className="text-slate-900 font-bold text-xl sm:text-2xl mb-1.5">
+            <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-1.5">
               {isScheduledMode ? 'Your reveal party is scheduled' : 'The gender is locked in'}
             </h2>
-            <p className="text-slate-600 text-sm mb-5 max-w-md mx-auto leading-relaxed">
+            <p className="text-slate-600 dark:text-slate-300 text-sm mb-4 max-w-md mx-auto leading-relaxed">
               {isScheduledMode
                 ? `Hidden safely until ${formatScheduledDateTime(revealState.scheduledAt)}. Share your guest link below so friends can vote and add it to their calendar.`
                 : 'It’s encrypted and hidden on screen. When everyone is gathered, open The Big Reveal for the countdown and confetti.'}
             </p>
 
+            {/* Quick Set / Change Reveal Date & Time directly inside status card */}
+            <div className="mb-5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isScheduledMode && !revealState.scheduledAt) {
+                    applyInlineScheduleIso(getPresetScheduleIso('tomorrow'));
+                  }
+                  setShowInlineSchedule(s => !s);
+                }}
+                aria-expanded={showInlineSchedule}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-800/90 border border-emerald-200 dark:border-emerald-800/80 hover:border-indigo-400 dark:hover:border-indigo-400 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 shadow-studio-sm transition-colors"
+              >
+                <CalendarIcon className="w-3.5 h-3.5" />
+                <span>
+                  {showInlineSchedule
+                    ? 'Hide date & time editor'
+                    : isScheduledMode
+                      ? 'Change date & time'
+                      : 'Set a party date & time'}
+                </span>
+              </button>
+
+              {showInlineSchedule && (
+                <div className="mt-3.5 text-left rounded-2xl border border-indigo-200/90 dark:border-indigo-800/80 bg-white/95 dark:bg-slate-900/85 p-4 max-w-md mx-auto space-y-3 shadow-studio-sm animate-fade-in">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-200">
+                      Party Reveal Time {localTzLabel ? `(${localTzLabel})` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await revealSettingsRef.current?.flush();
+                        setShowInlineSchedule(false);
+                      }}
+                      className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
+                    >
+                      Done
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      ['1h', 'In 1 hour'],
+                      ['tonight', 'Tonight 7 PM'],
+                      ['tomorrow', 'Tomorrow 6 PM'],
+                      ['weekend', 'Saturday 5 PM'],
+                    ].map(([preset, label]) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => applyInlineScheduleIso(getPresetScheduleIso(preset))}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="inline-schedule-date" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        Date
+                      </label>
+                      <input
+                        id="inline-schedule-date"
+                        type="date"
+                        value={inlineDateParts.date}
+                        onChange={e => {
+                          const iso = fromLocalDateTimeInputs(e.target.value, inlineDateParts.time || '18:00');
+                          if (iso) applyInlineScheduleIso(iso);
+                        }}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="inline-schedule-time" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        Time
+                      </label>
+                      <input
+                        id="inline-schedule-time"
+                        type="time"
+                        value={inlineDateParts.time}
+                        onChange={e => {
+                          const fallbackDate = inlineDateParts.date || toLocalDateTimeInputs(getPresetScheduleIso('tomorrow')).date;
+                          const iso = fromLocalDateTimeInputs(fallbackDate, e.target.value);
+                          if (iso) applyInlineScheduleIso(iso);
+                        }}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {revealState.saveStatus === 'pending'
+                      ? 'Saving new party time…'
+                      : 'Saves automatically and updates any guests already in the lobby.'}
+                  </p>
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 max-w-md mx-auto mb-4">
               <button
                 type="button"
-                className="w-full sm:flex-1 py-3.5 px-6 rounded-full font-semibold bg-slate-900 text-white hover:bg-slate-800 shadow-sm transition-all"
+                className="w-full sm:flex-1 py-3.5 px-6 rounded-full font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 shadow-sm transition-all"
                 onClick={async () => {
                   if (await revealSettingsRef.current?.flush()) navigate(`/reveal/${user.revealCode}`);
                   else setFeedback('Your settings haven’t saved yet. Retry the save below before opening your reveal.');
@@ -517,40 +696,44 @@ function Dashboard() {
                       revealUrl: getLink('reveal'),
                     })
                   }
-                  className="w-full sm:w-auto btn-secondary py-3.5 px-5 text-sm"
+                  className="w-full sm:w-auto btn-secondary py-3.5 px-5 text-sm inline-flex items-center justify-center gap-2"
                 >
-                  📅 Add to Calendar
+                  <CalendarIcon className="w-4 h-4" />
+                  <span>Add to Calendar</span>
                 </button>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-3 border-t border-emerald-200/60 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-3 border-t border-emerald-200/60 dark:border-emerald-900/60 text-xs text-slate-600 dark:text-slate-400">
               {status?.setBy === 'host' ? (
                 <>
                   <span>Saved by you (hidden on screen to prevent peeks)</span>
                   <button
                     type="button"
                     onClick={() => setHostEditing(true)}
-                    className="text-indigo-700 font-semibold hover:underline"
+                    className="text-indigo-700 dark:text-indigo-300 font-semibold hover:underline"
                   >
                     Change answer
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmReset(true)}
-                    className="text-slate-500 hover:text-rose-600 font-medium"
+                    className="text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 font-medium"
                   >
                     Reset
                   </button>
                 </>
               ) : (
-                <span>🔒 Locked privately by your Secret Keeper — hidden from you too.</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <LockIcon className="w-3.5 h-3.5" />
+                  Locked privately by your Secret Keeper, hidden from you too.
+                </span>
               )}
             </div>
 
             {confirmReset && (
-              <div className="mt-4 p-4 rounded-2xl bg-rose-50 border border-rose-200 max-w-md mx-auto text-sm">
-                <p className="text-rose-900 font-medium mb-3">Clear your saved answer and start fresh?</p>
+              <div className="mt-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 max-w-md mx-auto text-sm">
+                <p className="text-rose-900 dark:text-rose-200 font-medium mb-3">Clear your saved answer and start fresh?</p>
                 <div className="flex justify-center gap-2">
                   <button type="button" onClick={() => setConfirmReset(false)} className="btn-secondary py-2 px-4 text-xs">
                     Cancel
@@ -569,38 +752,93 @@ function Dashboard() {
           </section>
         ) : (
           <section className="studio-card p-6 sm:p-8 mb-6">
-            {/* Dual Path Segmented Switcher */}
+            {/* Elite Google-style Dual Path Interactive Selector */}
             {!hostEditing && (
               <div
                 role="tablist"
                 aria-label="Choose how to set the gender"
-                className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-slate-100 mb-6"
+                className="grid grid-cols-2 gap-2.5 sm:gap-3 mb-7"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={setupPath === 'known'}
                   onClick={() => setSetupPath('known')}
-                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                  className={`relative text-left rounded-2xl border-2 p-3 sm:p-4 transition-all ${
                     setupPath === 'known'
-                      ? 'bg-white text-slate-900 shadow-studio-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/75 dark:bg-indigo-950/50 shadow-studio-sm'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-white dark:hover:bg-slate-800/70'
                   }`}
                 >
-                  📅 I already know
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <span
+                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                        setupPath === 'known'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <CalendarIcon className="w-4 h-4" />
+                    </span>
+                    {setupPath === 'known' && (
+                      <span className="w-5 h-5 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shrink-0">
+                        <CheckIcon className="w-3 h-3" />
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`block font-display font-bold text-xs sm:text-sm leading-snug ${
+                      setupPath === 'known'
+                        ? 'text-indigo-950 dark:text-white'
+                        : 'text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    I already know
+                  </span>
+                  <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                    Pick gender &amp; schedule your party
+                  </span>
                 </button>
+
                 <button
                   type="button"
                   role="tab"
                   aria-selected={setupPath === 'surprise'}
                   onClick={() => setSetupPath('surprise')}
-                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                  className={`relative text-left rounded-2xl border-2 p-3 sm:p-4 transition-all ${
                     setupPath === 'surprise'
-                      ? 'bg-white text-slate-900 shadow-studio-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'border-pink-500 dark:border-pink-400 bg-pink-50/70 dark:bg-pink-950/45 shadow-studio-sm'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-white dark:hover:bg-slate-800/70'
                   }`}
                 >
-                  🤫 Keep it a secret from me
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <span
+                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                        setupPath === 'surprise'
+                          ? 'bg-pink-600 text-white shadow-sm'
+                          : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <ShieldLockIcon className="w-4 h-4" />
+                    </span>
+                    {setupPath === 'surprise' && (
+                      <span className="w-5 h-5 rounded-full bg-pink-600 dark:bg-pink-500 text-white flex items-center justify-center shrink-0">
+                        <CheckIcon className="w-3 h-3" />
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`block font-display font-bold text-xs sm:text-sm leading-snug ${
+                      setupPath === 'surprise'
+                        ? 'text-pink-950 dark:text-white'
+                        : 'text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    Keep it a secret from me
+                  </span>
+                  <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                    Doctor or friend locks it privately
+                  </span>
                 </button>
               </div>
             )}
@@ -608,32 +846,33 @@ function Dashboard() {
             {setupPath === 'known' || hostEditing ? (
               <div>
                 <div className="text-center mb-6">
-                  <span className="inline-block text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-600 mb-1.5">
+                  <span className="inline-block text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400 mb-1.5">
                     {hostEditing ? 'Update your answer' : 'Step 1 · Set the surprise'}
                   </span>
-                  <h2 className="text-slate-900 font-bold text-xl sm:text-2xl mb-1.5">
+                  <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-1.5">
                     {hostEditing ? 'Choose the updated gender' : 'Pick the gender to reveal to your guests'}
                   </h2>
-                  <p className="text-slate-500 text-sm max-w-md mx-auto">
+                  <p className="text-slate-500 dark:text-slate-400 text-sm max-w-md mx-auto">
                     Encrypted immediately and hidden from guests until your scheduled time or live reveal.
                   </p>
                 </div>
 
                 {/* Single / Twins / Triplets quick picker */}
-                <div className="flex items-center justify-center gap-2 mb-5">
+                <div className="flex flex-wrap items-center justify-center gap-2 mb-5">
                   {BABY_COUNT_OPTIONS.map(opt => (
                     <button
                       key={opt.value}
                       type="button"
                       onClick={() => handleHostBabyCountChange(opt.value)}
                       aria-pressed={hostBabyCount === opt.value}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
                         hostBabyCount === opt.value
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
+                          : 'bg-white dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
-                      {opt.icon} {opt.label}
+                      <BabyCountIcon count={opt.value} className="w-4 h-4" />
+                      <span>{opt.label}</span>
                     </button>
                   ))}
                 </div>
@@ -644,34 +883,50 @@ function Dashboard() {
                       type="button"
                       aria-pressed={hostChoices[0] === 'boy'}
                       onClick={() => handleHostPick(0, 'boy')}
-                      className={`p-6 rounded-2xl border-2 text-center transition-all ${
+                      className={`p-6 rounded-2xl border-2 text-center transition-all flex flex-col items-center justify-center ${
                         hostChoices[0] === 'boy'
                           ? 'bg-blue-600 border-blue-600 text-white shadow-md'
-                          : 'bg-blue-50/60 border-blue-200 text-blue-950 hover:border-blue-400'
+                          : 'bg-blue-50/60 dark:bg-blue-950/45 border-blue-200 dark:border-blue-800/80 text-blue-950 dark:text-blue-100 hover:border-blue-400'
                       }`}
                     >
-                      <span className="block text-5xl mb-2" aria-hidden="true">👦</span>
+                      <span
+                        className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${
+                          hostChoices[0] === 'boy'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-blue-100 dark:bg-blue-900/70 text-blue-600 dark:text-blue-300'
+                        }`}
+                      >
+                        <GenderEmblemIcon gender="boy" className="w-7 h-7" />
+                      </span>
                       <span className="font-bold text-lg">It&apos;s a Boy</span>
                     </button>
                     <button
                       type="button"
                       aria-pressed={hostChoices[0] === 'girl'}
                       onClick={() => handleHostPick(0, 'girl')}
-                      className={`p-6 rounded-2xl border-2 text-center transition-all ${
+                      className={`p-6 rounded-2xl border-2 text-center transition-all flex flex-col items-center justify-center ${
                         hostChoices[0] === 'girl'
                           ? 'bg-pink-600 border-pink-600 text-white shadow-md'
-                          : 'bg-pink-50/60 border-pink-200 text-pink-950 hover:border-pink-400'
+                          : 'bg-pink-50/60 dark:bg-pink-950/45 border-pink-200 dark:border-pink-800/80 text-pink-950 dark:text-pink-100 hover:border-pink-400'
                       }`}
                     >
-                      <span className="block text-5xl mb-2" aria-hidden="true">👧</span>
+                      <span
+                        className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${
+                          hostChoices[0] === 'girl'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-pink-100 dark:bg-pink-900/70 text-pink-600 dark:text-pink-300'
+                        }`}
+                      >
+                        <GenderEmblemIcon gender="girl" className="w-7 h-7" />
+                      </span>
                       <span className="font-bold text-lg">It&apos;s a Girl</span>
                     </button>
                   </div>
                 ) : (
                   <div className="space-y-2.5 max-w-md mx-auto mb-5">
                     {Array.from({ length: hostBabyCount }).map((_, idx) => (
-                      <div key={idx} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex items-center justify-between gap-3">
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      <div key={idx} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3.5 flex items-center justify-between gap-3">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                           Baby {idx + 1}
                         </span>
                         <div className="grid grid-cols-2 gap-2 flex-1 max-w-[240px]">
@@ -679,25 +934,27 @@ function Dashboard() {
                             type="button"
                             aria-pressed={hostChoices[idx] === 'boy'}
                             onClick={() => handleHostPick(idx, 'boy')}
-                            className={`py-2 px-3 rounded-xl border-2 text-xs font-semibold transition-all ${
+                            className={`py-2 px-3 rounded-xl border-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
                               hostChoices[idx] === 'boy'
                                 ? 'bg-blue-600 text-white border-blue-600'
-                                : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400'
+                                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-blue-400'
                             }`}
                           >
-                            👦 Boy
+                            <GenderEmblemIcon gender="boy" className="w-3.5 h-3.5" />
+                            <span>Boy</span>
                           </button>
                           <button
                             type="button"
                             aria-pressed={hostChoices[idx] === 'girl'}
                             onClick={() => handleHostPick(idx, 'girl')}
-                            className={`py-2 px-3 rounded-xl border-2 text-xs font-semibold transition-all ${
+                            className={`py-2 px-3 rounded-xl border-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
                               hostChoices[idx] === 'girl'
                                 ? 'bg-pink-600 text-white border-pink-600'
-                                : 'bg-white text-slate-700 border-slate-200 hover:border-pink-400'
+                                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-pink-400'
                             }`}
                           >
-                            👧 Girl
+                            <GenderEmblemIcon gender="girl" className="w-3.5 h-3.5" />
+                            <span>Girl</span>
                           </button>
                         </div>
                       </div>
@@ -706,7 +963,7 @@ function Dashboard() {
                 )}
 
                 {hostError && (
-                  <p role="alert" className="text-rose-600 text-sm text-center mb-3">
+                  <p role="alert" className="text-rose-600 dark:text-rose-400 text-sm text-center mb-3">
                     {hostError}
                   </p>
                 )}
@@ -738,15 +995,15 @@ function Dashboard() {
             ) : (
               /* Secret Keeper Flow */
               <div className="text-center">
-                <span className="inline-block text-[11px] font-bold uppercase tracking-[0.14em] text-pink-600 mb-1.5">
+                <span className="inline-block text-[11px] font-bold uppercase tracking-[0.14em] text-pink-600 dark:text-pink-400 mb-1.5">
                   Step 1 · Secret Keeper
                 </span>
-                <h2 className="text-slate-900 font-bold text-xl sm:text-2xl mb-2">
+                <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-2">
                   Send this to your secret keeper
                 </h2>
-                <p className="text-slate-600 text-sm mb-6 max-w-md mx-auto leading-relaxed">
+                <p className="text-slate-600 dark:text-slate-300 text-sm mb-6 max-w-md mx-auto leading-relaxed">
                   Send this private link to your doctor, clinic, or a trusted friend. They choose{' '}
-                  <strong className="text-slate-900">Boy</strong> or <strong className="text-slate-900">Girl</strong> (or Twins/Triplets), and it stays hidden from you too.
+                  <strong className="text-slate-900 dark:text-white">Boy</strong> or <strong className="text-slate-900 dark:text-white">Girl</strong> (or Twins/Triplets), and it stays hidden from you too.
                 </p>
 
                 <div className="flex flex-col items-stretch gap-3 max-w-md mx-auto">
@@ -754,9 +1011,9 @@ function Dashboard() {
                     type="button"
                     disabled={copying === 'doctor'}
                     onClick={() => copyLink('doctor')}
-                    className="w-full min-h-12 flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-full bg-slate-900 text-white font-semibold hover:bg-slate-800 shadow-sm transition-colors disabled:cursor-wait"
+                    className="w-full min-h-12 flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold hover:bg-slate-800 dark:hover:bg-slate-100 shadow-sm transition-colors disabled:cursor-wait"
                   >
-                    <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       {copied === 'doctor' ? (
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                       ) : (
@@ -772,15 +1029,16 @@ function Dashboard() {
                     <button
                       type="button"
                       onClick={() => copyToClipboard(getKeeperInviteText(), 'doctor-msg', 'Secret Keeper message copied!')}
-                      className="px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition-colors"
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors"
                     >
-                      {copied === 'doctor-msg' ? '✓ Message copied' : 'Copy message'}
+                      {copied === 'doctor-msg' && <CheckIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
+                      <span>{copied === 'doctor-msg' ? 'Message copied' : 'Copy message'}</span>
                     </button>
                     {canNativeShare() && (
                       <button
                         type="button"
                         onClick={() => handleNativeShare('doctor')}
-                        className="px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition-colors"
+                        className="px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors"
                       >
                         Share…
                       </button>
@@ -788,27 +1046,27 @@ function Dashboard() {
                     <button
                       type="button"
                       onClick={() => window.open(getLink('doctor'), '_blank', 'noopener,noreferrer')}
-                      className="px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition-colors"
+                      className="px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors"
                     >
                       Open for someone beside me
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowQR('doctor')}
-                      className="px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition-colors"
+                      className="px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors"
                     >
                       QR code
                     </button>
                   </div>
                 </div>
 
-                <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xs text-slate-500">
+                <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                   <span>Waiting on their pick? We check automatically, or</span>
                   <button
                     type="button"
                     onClick={handleRefresh}
                     disabled={refreshing}
-                    className="text-indigo-600 hover:text-indigo-800 font-semibold underline underline-offset-2 disabled:opacity-50"
+                    className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 font-semibold underline underline-offset-2 disabled:opacity-50"
                   >
                     {refreshing ? 'checking…' : 'check now'}
                   </button>
@@ -850,17 +1108,18 @@ function Dashboard() {
             onReload={() => revealSettingsRef.current?.reload()}
           />
 
-          <div className="border-t border-slate-100 pt-5">
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
-                <h3 className="text-slate-900 font-bold text-base">Invite friends &amp; family</h3>
-                <p className="text-slate-500 text-xs">
-                  Guests never need an account — share your private reveal link or ready-made invite.
+                <h3 className="text-slate-900 dark:text-white font-bold text-base">Invite friends &amp; family</h3>
+                <p className="text-slate-500 dark:text-slate-400 text-xs">
+                  Guests never need an account. Share your private reveal link or ready-made invite.
                 </p>
               </div>
               {totalVotes > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-200 px-3 py-1 text-xs font-semibold text-indigo-800 tabular-nums">
-                  🗳️ {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'} ({status.votes.boy}B · {status.votes.girl}G
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-3 py-1 text-xs font-semibold text-indigo-800 dark:text-indigo-200 tabular-nums">
+                  <PollIcon className="w-3.5 h-3.5" />
+                  {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'} ({status.votes.boy}B · {status.votes.girl}G
                   {status.votes.mixed ? ` · ${status.votes.mixed}M` : ''})
                 </span>
               )}
@@ -870,9 +1129,9 @@ function Dashboard() {
               <button
                 type="button"
                 onClick={() => copyLink('reveal')}
-                className="flex-1 min-w-[160px] min-h-11 px-4 py-2.5 rounded-full text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 flex items-center justify-center gap-2 transition-colors"
+                className="flex-1 min-w-[160px] min-h-11 px-4 py-2.5 rounded-full text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 flex items-center justify-center gap-2 transition-colors"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   {copied === 'reveal' ? (
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                   ) : (
@@ -885,16 +1144,17 @@ function Dashboard() {
               <button
                 type="button"
                 onClick={() => copyToClipboard(getGuestInviteText(), 'reveal-msg', 'Invite message copied! Ready to paste in WhatsApp or SMS.')}
-                className="min-h-11 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 transition-colors"
+                className="min-h-11 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800/80 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 inline-flex items-center gap-1.5 transition-colors"
               >
-                {copied === 'reveal-msg' ? '✓ Invite copied' : 'Copy invite text'}
+                {copied === 'reveal-msg' && <CheckIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
+                <span>{copied === 'reveal-msg' ? 'Invite copied' : 'Copy invite text'}</span>
               </button>
 
               <a
                 href={buildWhatsAppUrl(getGuestInviteText())}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-11 px-3.5 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 inline-flex items-center gap-1.5 transition-colors"
+                className="min-h-11 px-3.5 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/80 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 inline-flex items-center gap-1.5 transition-colors"
               >
                 WhatsApp
               </a>
@@ -903,7 +1163,7 @@ function Dashboard() {
                 <button
                   type="button"
                   onClick={() => handleNativeShare('reveal')}
-                  className="min-h-11 px-3.5 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-colors"
+                  className="min-h-11 px-3.5 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
                 >
                   Share…
                 </button>
@@ -914,98 +1174,148 @@ function Dashboard() {
                 onClick={() => setShowQR('reveal')}
                 aria-label="Show guest QR code"
                 title="Show QR Code"
-                className="min-w-11 min-h-11 p-2.5 rounded-full bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 flex items-center justify-center transition-colors"
+                className="min-w-11 min-h-11 p-2.5 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center justify-center transition-colors"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
                 </svg>
               </button>
 
               <button
                 type="button"
-                onClick={() => !passwordEnabled && setShowPasswordSection(!showPasswordSection)}
-                title={passwordEnabled ? 'Password protected' : 'Password protect this reveal'}
-                aria-label={passwordEnabled ? 'Password protected' : 'Password protect this reveal'}
+                onClick={() => {
+                  setPasswordError('');
+                  setShowPasswordSection(open => !open);
+                }}
+                title={passwordEnabled ? 'Manage guest password' : 'Password protect this reveal'}
+                aria-label={passwordEnabled ? 'Manage guest password' : 'Password protect this reveal'}
+                aria-expanded={showPasswordSection}
                 className={`min-w-11 min-h-11 p-2.5 rounded-full border flex items-center justify-center transition-colors ${
                   passwordEnabled
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
                     : showPasswordSection
-                      ? 'bg-slate-900 border-slate-900 text-white'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      ? 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white text-white dark:text-slate-900'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                </svg>
+                <LockIcon className="w-4 h-4" />
               </button>
             </div>
 
-            {passwordError && <p role="alert" className="text-rose-600 text-sm mt-2">{passwordError}</p>}
+            {passwordError && !showPasswordSection && (
+              <p role="alert" className="text-rose-600 dark:text-rose-400 text-xs font-medium mt-2.5">
+                {passwordError}
+              </p>
+            )}
 
-            {showPasswordSection && !passwordEnabled && (
-              <div className="mt-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 animate-fade-in">
-                <p className="text-slate-600 text-xs mb-2">Optional: require a guest password to open the reveal link.</p>
-                <div className="flex gap-2">
-                  <input
-                    type="password"
-                    aria-label="Set reveal password"
-                    placeholder="Set a password (4+ characters)"
-                    value={passwordInput}
-                    onChange={e => setPasswordInput(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && passwordInput.length >= 4 && handlePasswordSave()}
-                    className="flex-1 min-w-0 bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-slate-900 placeholder-slate-400 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    onClick={handlePasswordSave}
-                    disabled={passwordSaving || passwordInput.length < 4}
-                    className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 shrink-0"
-                  >
-                    {passwordSaving ? 'Saving…' : 'Save'}
-                  </button>
+            {/* Enhanced Guest Password Editor Card */}
+            {showPasswordSection && (
+              <form
+                onSubmit={handlePasswordSave}
+                className="mt-3.5 p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/90 dark:border-slate-700/80 animate-fade-in"
+              >
+                <div className="flex items-start justify-between gap-3 mb-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                      <ShieldLockIcon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white leading-tight">
+                        {passwordEnabled ? 'Update guest password' : 'Guest password protection'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Optional: guests enter this password before opening the reveal link.
+                      </p>
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
                       setShowPasswordSection(false);
                       setPasswordInput('');
+                      setPasswordError('');
+                      setShowPasswordChars(false);
                     }}
-                    className="px-2 text-slate-400 hover:text-slate-700 text-sm shrink-0"
-                    title="Cancel"
+                    aria-label="Cancel guest password"
+                    className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
                   >
-                    ✕
+                    <CloseIcon className="w-4 h-4" />
                   </button>
                 </div>
-              </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <input
+                      type={showPasswordChars ? 'text' : 'password'}
+                      aria-label="Set reveal password"
+                      placeholder={passwordEnabled ? 'Enter new password (4+ characters)' : 'Set a password (4+ characters)'}
+                      value={passwordInput}
+                      onChange={e => {
+                        setPasswordInput(e.target.value);
+                        if (passwordError) setPasswordError('');
+                      }}
+                      className="w-full bg-white dark:bg-slate-950/80 border border-slate-300 dark:border-slate-700 rounded-xl pl-3.5 pr-10 py-2.5 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswordChars(s => !s)}
+                      aria-label={showPasswordChars ? 'Hide guest password' : 'Show guest password'}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                    >
+                      {showPasswordChars ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={passwordSaving || passwordInput.trim().length < 4}
+                    className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 disabled:opacity-40 transition-colors shrink-0"
+                  >
+                    {passwordSaving ? 'Saving…' : 'Save password'}
+                  </button>
+                </div>
+
+                {passwordError ? (
+                  <p role="alert" className="text-rose-600 dark:text-rose-400 text-xs font-medium mt-2">
+                    {passwordError}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
+                    {passwordInput.trim().length >= 4
+                      ? 'Ready to save. Share this password separately with your guests.'
+                      : 'Minimum 4 characters required.'}
+                  </p>
+                )}
+              </form>
             )}
 
-            {passwordEnabled && (
-              <div className="mt-3 flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                <span className="text-emerald-800 text-xs sm:text-sm font-semibold">
-                  🔒 Guest password protection is enabled
+            {passwordEnabled && !showPasswordSection && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80">
+                <span className="inline-flex items-center gap-2 text-emerald-800 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
+                  <ShieldCheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  Guest password protection is enabled
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPasswordSaving(true);
-                    setPasswordError('');
-                    authService
-                      .setRevealPassword(null, false)
-                      .then(res => {
-                        if (res.success) {
-                          setPasswordEnabled(false);
-                          setShowPasswordSection(false);
-                          setPasswordInput('');
-                        }
-                      })
-                      .catch(error => setPasswordError(error.message))
-                      .finally(() => setPasswordSaving(false));
-                  }}
-                  disabled={passwordSaving}
-                  className="text-emerald-800 hover:text-rose-700 text-xs font-semibold underline shrink-0"
-                >
-                  Remove
-                </button>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasswordError('');
+                      setShowPasswordSection(true);
+                    }}
+                    disabled={passwordSaving}
+                    className="text-emerald-800 dark:text-emerald-300 hover:text-indigo-700 dark:hover:text-indigo-300 text-xs font-semibold underline"
+                  >
+                    Change
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePasswordRemove}
+                    disabled={passwordSaving}
+                    className="text-emerald-800 dark:text-emerald-300 hover:text-rose-700 dark:hover:text-rose-300 text-xs font-semibold underline"
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1014,29 +1324,31 @@ function Dashboard() {
         {/* Safe Sample Previews */}
         <section className="studio-card p-5 sm:p-6 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="font-bold text-slate-900 text-base">Try it before the big day</h2>
-            <p className="text-slate-500 text-xs sm:text-sm">
+            <h2 className="font-bold text-slate-900 dark:text-white text-base">Try it before the big day</h2>
+            <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
               Test your theme, animation style, and music. Never shows or changes your real answer.
             </p>
           </div>
           <div className="flex gap-2.5 shrink-0">
             <a
-              className="flex-1 sm:flex-none text-center rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold py-2.5 px-4 text-xs sm:text-sm transition-colors"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-full border border-blue-200 dark:border-blue-800/80 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-950/80 text-blue-800 dark:text-blue-200 font-semibold py-2.5 px-4 text-xs sm:text-sm transition-colors"
               href={`/reveal/${user.revealCode}?preview=true&gender=boy`}
               onClick={event => openPreview(event, 'boy')}
               target="_blank"
               rel="noreferrer"
             >
-              Boy preview
+              <GenderEmblemIcon gender="boy" className="w-3.5 h-3.5" />
+              <span>Boy preview</span>
             </a>
             <a
-              className="flex-1 sm:flex-none text-center rounded-full border border-pink-200 bg-pink-50 hover:bg-pink-100 text-pink-800 font-semibold py-2.5 px-4 text-xs sm:text-sm transition-colors"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-full border border-pink-200 dark:border-pink-800/80 bg-pink-50 dark:bg-pink-950/50 hover:bg-pink-100 dark:hover:bg-pink-950/80 text-pink-800 dark:text-pink-200 font-semibold py-2.5 px-4 text-xs sm:text-sm transition-colors"
               href={`/reveal/${user.revealCode}?preview=true&gender=girl`}
               onClick={event => openPreview(event, 'girl')}
               target="_blank"
               rel="noreferrer"
             >
-              Girl preview
+              <GenderEmblemIcon gender="girl" className="w-3.5 h-3.5" />
+              <span>Girl preview</span>
             </a>
           </div>
         </section>
@@ -1054,47 +1366,50 @@ function Dashboard() {
         </div>
       </main>
 
-      {/* QR Code Dialog */}
-      {showQR && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
-          onClick={() => setShowQR(null)}
-        >
+      {/* Portaled QR Code Dialog */}
+      {showQR &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            ref={qrRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Share link with QR code"
-            className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 max-w-sm w-full shadow-studio-lg max-h-[90svh] overflow-y-auto text-center"
-            onClick={e => e.stopPropagation()}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm overflow-y-auto"
+            onClick={() => setShowQR(null)}
           >
-            <div className="text-3xl mb-2" aria-hidden="true">
-              {showQR === 'doctor' ? '🤫' : '🎁'}
-            </div>
-            <h3 className="text-slate-900 font-bold text-xl mb-1">
-              {showQR === 'doctor' ? 'The Secret Keeper' : 'The Big Reveal'}
-            </h3>
-            <p className="text-slate-500 text-sm mb-5">Scan to open on another device</p>
+            <div
+              ref={qrRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Share link with QR code"
+              className="my-auto bg-white dark:bg-[#131b2e] rounded-3xl border border-slate-200 dark:border-slate-700/80 p-6 sm:p-8 max-w-sm w-full shadow-2xl text-center animate-fade-in"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 flex items-center justify-center">
+                {showQR === 'doctor' ? <ShieldLockIcon className="w-6 h-6" /> : <GiftIcon className="w-6 h-6" />}
+              </div>
+              <h3 className="text-slate-900 dark:text-white font-bold text-xl mb-1">
+                {showQR === 'doctor' ? 'The Secret Keeper' : 'The Big Reveal'}
+              </h3>
+              <p className="text-slate-500 dark:text-slate-400 text-sm mb-5">Scan to open on another device</p>
 
-            <div className="bg-white rounded-2xl p-4 inline-block border border-slate-200 mb-5">
-              <QRCodeSVG value={getLink(showQR)} size={184} level="H" includeMargin={false} />
-            </div>
+              <div className="bg-white rounded-2xl p-4 inline-block border border-slate-200 dark:border-slate-700 mb-5">
+                <QRCodeSVG value={getLink(showQR)} size={184} level="H" includeMargin={false} />
+              </div>
 
-            <p className="text-slate-500 text-xs mb-5 font-mono break-all bg-slate-50 rounded-xl p-2.5 border border-slate-200">
-              {getLink(showQR)}
-            </p>
+              <p className="text-slate-500 dark:text-slate-300 text-xs mb-5 font-mono break-all bg-slate-50 dark:bg-slate-900/80 rounded-xl p-2.5 border border-slate-200 dark:border-slate-800">
+                {getLink(showQR)}
+              </p>
 
-            <div className="flex gap-2.5">
-              <button type="button" className="btn-secondary flex-1 py-2.5" onClick={() => setShowQR(null)}>
-                Close
-              </button>
-              <button type="button" className="btn-primary flex-1 py-2.5" onClick={() => copyLink(showQR)}>
-                {copied === showQR ? 'Copied!' : 'Copy'}
-              </button>
+              <div className="flex gap-2.5">
+                <button type="button" className="btn-secondary flex-1 py-2.5" onClick={() => setShowQR(null)}>
+                  Close
+                </button>
+                <button type="button" className="btn-primary flex-1 py-2.5" onClick={() => copyLink(showQR)}>
+                  {copied === showQR ? 'Copied!' : 'Copy'}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       <Footer />
     </div>
