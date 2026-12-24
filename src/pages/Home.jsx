@@ -399,7 +399,7 @@ function Home() {
                   </p>
 
                   {/* Live Ticking Scheduled Countdown Preview */}
-                  <div className="rounded-2xl bg-slate-50/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/12 p-4 mb-4 backdrop-blur-md">
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/15 p-4 mb-4 backdrop-blur-md">
                     <div className="flex items-center justify-between gap-2 mb-3">
                       <p className="text-xs font-semibold text-slate-900 dark:text-white/90 truncate">
                         Our Little One’s Big Reveal
@@ -505,7 +505,7 @@ function Home() {
                           className={`rounded-xl py-2.5 px-1.5 text-center border text-xs font-semibold transition-all flex flex-col items-center justify-center gap-1 ${
                             demoStyle === s.id
                               ? 'bg-indigo-600 text-white border-indigo-600 dark:bg-white dark:text-slate-900 dark:border-white shadow-sm'
-                              : 'bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-white/75 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/12 hover:text-slate-900 dark:hover:text-white'
+                              : 'bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-white/75 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/15 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           <RevealStyleIcon styleId={s.id} className="w-4 h-4" />

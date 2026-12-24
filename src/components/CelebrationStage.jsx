@@ -109,7 +109,7 @@ export default function CelebrationStage({
               animate={{ opacity: 1, y: 0 }}
               className="mb-4"
             >
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 border border-white/20 px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/90">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/20 px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/90">
                 <SparklesIcon className="w-3.5 h-3.5 text-amber-200" />
                 {eventTitle}
               </span>
@@ -273,7 +273,7 @@ export default function CelebrationStage({
               <button
                 type="button"
                 onClick={onReplay}
-                className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-full font-semibold text-sm sm:text-base bg-white/12 hover:bg-white/22 text-white border border-white/20 backdrop-blur-sm transition-all"
+                className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-full font-semibold text-sm sm:text-base bg-white/15 hover:bg-white/25 text-white border border-white/20 backdrop-blur-sm transition-all"
               >
                 <ReplayIcon className="w-4 h-4" />
                 <span>Replay</span>
@@ -284,7 +284,7 @@ export default function CelebrationStage({
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center justify-center gap-2 py-3 px-6 rounded-full font-semibold text-sm sm:text-base bg-white/12 hover:bg-white/22 text-white border border-white/25 backdrop-blur-sm transition-all"
+                className="inline-flex items-center justify-center gap-2 py-3 px-6 rounded-full font-semibold text-sm sm:text-base bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-sm transition-all"
               >
                 <CloseIcon className="w-4 h-4" />
                 <span>Close Demo</span>
@@ -304,9 +304,11 @@ export default function CelebrationStage({
           <div className="mt-8">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 hover:bg-slate-950/50 border border-white/15 px-4 py-2 text-xs text-white/80 hover:text-white backdrop-blur-md transition-colors"
+              className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-full bg-slate-950/35 hover:bg-slate-950/50 border border-white/15 px-4 py-2 text-xs text-white/80 hover:text-white backdrop-blur-md transition-colors text-center"
             >
-              Hosted free on <strong className="text-white">babyreveal.party</strong> · Create your own reveal →
+              <span>Hosted free on <strong className="text-white">babyreveal.party</strong></span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">Create your own reveal →</span>
             </Link>
           </div>
         )}

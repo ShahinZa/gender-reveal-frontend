@@ -12,6 +12,7 @@ import { Button, Card, Spinner, Alert } from '../components/common';
 import HeartReactions from '../components/HeartReactions';
 import RevealOpeningStage from '../components/RevealOpeningStage';
 import TeamVoteWidget from '../components/TeamVoteWidget';
+import GuestNameChip from '../components/GuestNameChip';
 import CelebrationStage from '../components/CelebrationStage';
 import {
   GiftBoxIllustration,
@@ -104,6 +105,43 @@ const clearVoteLocally = code => {
   }
 };
 
+const getSavedGuestName = () => {
+  try {
+    return (localStorage.getItem('br_guest_name') || '').trim().slice(0, 24);
+  } catch {
+    return '';
+  }
+};
+
+const saveGuestNameLocally = name => {
+  try {
+    if (name) localStorage.setItem('br_guest_name', name);
+    else localStorage.removeItem('br_guest_name');
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+const RoomGuestsPills = ({ names }) => {
+  if (!Array.isArray(names) || names.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1" aria-label="Guests in room">
+      {names.slice(0, 5).map((name, idx) => (
+        <span
+          key={`${name}-${idx}`}
+          className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] border border-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/80 backdrop-blur-sm max-w-[130px] truncate"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 shrink-0" aria-hidden="true" />
+          <span className="truncate">{name}</span>
+        </span>
+      ))}
+      {names.length > 5 && (
+        <span className="text-[11px] text-white/50 px-1">+{names.length - 5} more</span>
+      )}
+    </div>
+  );
+};
+
 const formatRemainingParts = ms => {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
   const days = Math.floor(totalSec / 86400);
@@ -134,6 +172,7 @@ function RevealPage() {
   const [votes, setVotes] = useState({ boy: 0, girl: 0, mixed: 0, total: 0 });
   const [myVote, setMyVote] = useState(() => getSavedVote(code));
   const [votingBusy, setVotingBusy] = useState(false);
+  const [votingClosed, setVotingClosed] = useState(false);
   const [voteError, setVoteError] = useState('');
 
   // Keepsake download feedback
@@ -158,8 +197,13 @@ function RevealPage() {
 
   // Synced & Scheduled reveal state
   const [viewerCount, setViewerCount] = useState(1);
+  const [roomGuests, setRoomGuests] = useState([]);
+  const [guestName, setGuestName] = useState(getSavedGuestName);
+  const guestNameRef = useRef(guestName);
+  guestNameRef.current = guestName;
   const [isHost, setIsHost] = useState(false);
   const [remainingMs, setRemainingMs] = useState(null);
+  const [showCalMenu, setShowCalMenu] = useState(false);
   const serverOffsetRef = useRef(0);
   const autoTriggerRef = useRef(false);
   const socketRef = useRef(null);
@@ -206,8 +250,9 @@ function RevealPage() {
   const { hearts, sendHeart, spawnHeart } = useHeartReactions({
     socketRef,
     roomCode: code,
+    guestNameRef,
     cooldownMs: 250,
-    heartDuration: 2000,
+    heartDuration: 2200,
   });
 
   const revealTheme = useRevealTheme({ preferences, gender: gender || 'boy', genders });
@@ -306,6 +351,7 @@ function RevealPage() {
   const handleRevealStarted = useCallback(
     data => {
       if (!['boy', 'girl', 'mixed'].includes(data.gender)) return;
+      setVotingClosed(true);
       if (stepRef.current === 'sound-gate') {
         pendingEventRef.current = { ...data, receivedAt: Date.now() };
         setPendingReveal(true);
@@ -373,9 +419,10 @@ function RevealPage() {
     if (pollingRef.current) return;
     pollingRef.current = setInterval(async () => {
       try {
-        const data = await genderService.getStatusByCode(code);
+        const data = await genderService.getStatusByCode(code, getOrCreateVoterId());
         if (data.viewerCount) setViewerCount(data.viewerCount);
         if (data.votes) setVotes(data.votes);
+        if (data.isRevealed || data.revealStartedAt) setVotingClosed(true);
         if (data.revealStartedAt && data.gender) {
           clearInterval(pollingRef.current);
           pollingRef.current = null;
@@ -412,7 +459,12 @@ function RevealPage() {
     socket.on('connect', () => {
       const joinPayload =
         realtimeProtocolRef.current >= 2
-          ? { code, token: apiClient.getToken(), accessToken: getRevealAccess(code) }
+          ? {
+              code,
+              token: apiClient.getToken(),
+              accessToken: getRevealAccess(code),
+              name: guestNameRef.current || undefined,
+            }
           : code;
       socket.emit('join-reveal', joinPayload, result => {
         if (result?.error) {
@@ -421,9 +473,10 @@ function RevealPage() {
           return;
         }
         genderService
-          .getStatusByCode(code)
+          .getStatusByCode(code, getOrCreateVoterId())
           .then(data => {
             if (data.votes) setVotes(data.votes);
+            if (data.isRevealed || data.revealStartedAt) setVotingClosed(true);
             if (data.revealStartedAt && data.gender) {
               const mode = data.preferences?.revealMode || (data.preferences?.syncedReveal ? 'synced' : 'individual');
               if (mode === 'synced' || stepRef.current === 'scheduled-lobby') {
@@ -451,6 +504,10 @@ function RevealPage() {
 
     socket.on('viewer-count', countVal => {
       setViewerCount(countVal);
+    });
+
+    socket.on('room-guests', names => {
+      if (Array.isArray(names)) setRoomGuests(names);
     });
 
     socket.on('reveal-started', data => {
@@ -482,8 +539,8 @@ function RevealPage() {
       }
     });
 
-    socket.on('heart-received', () => {
-      spawnHeartRef.current?.();
+    socket.on('heart-received', payload => {
+      spawnHeartRef.current?.(payload?.name || '');
     });
 
     socket.on('disconnect', () => startFallbackPolling());
@@ -573,12 +630,13 @@ function RevealPage() {
       requestWakeLock();
       if (!isPreviewMode && ['ready', 'scheduled-lobby', 'sound-gate'].includes(stepRef.current)) {
         genderService
-          .getStatusByCode(code)
+          .getStatusByCode(code, getOrCreateVoterId())
           .then(data => {
             if (data.serverTime) {
               serverOffsetRef.current = new Date(data.serverTime).getTime() - Date.now();
             }
             if (data.votes) setVotes(data.votes);
+            if (data.isRevealed || data.revealStartedAt) setVotingClosed(true);
             if (data.revealStartedAt && data.gender) {
               handleRevealStartedRef.current?.({
                 gender: data.gender,
@@ -665,6 +723,7 @@ function RevealPage() {
     };
     setPreferences(userPrefs);
     setIsHost(!!data.isHost);
+    setVotingClosed(Boolean(data.isRevealed || data.revealStartedAt));
     if (data.votes) setVotes(data.votes);
     if (data.myVote) {
       setMyVote(data.myVote);
@@ -792,8 +851,28 @@ function RevealPage() {
     }
   };
 
+  const handleSaveGuestName = async nextName => {
+    setGuestName(nextName);
+    guestNameRef.current = nextName;
+    saveGuestNameLocally(nextName);
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('set-guest-name', { name: nextName });
+    }
+    if (myVote && !votingClosed && !isPreviewMode) {
+      try {
+        const res = await genderService.castVote(code, getOrCreateVoterId(), myVote, nextName);
+        if (res?.votes) setVotes(res.votes);
+      } catch (err) {
+        if (err?.data?.code === 'VOTING_CLOSED') {
+          if (err.data.votes) setVotes(err.data.votes);
+          setVotingClosed(true);
+        }
+      }
+    }
+  };
+
   const handleCastVote = async choice => {
-    if (votingBusy || isPreviewMode || choice === myVote) return;
+    if (votingBusy || votingClosed || isPreviewMode || choice === myVote) return;
     setVoteError('');
     setVotingBusy(true);
     // Unlock audio opportunistically on this tap while in scheduled lobby
@@ -803,7 +882,7 @@ function RevealPage() {
     }
     try {
       const voterId = getOrCreateVoterId();
-      const res = await genderService.castVote(code, voterId, choice);
+      const res = await genderService.castVote(code, voterId, choice, guestNameRef.current);
       const savedChoice = res.myVote || choice;
       setMyVote(savedChoice);
       saveVoteLocally(code, savedChoice);
@@ -811,7 +890,8 @@ function RevealPage() {
     } catch (err) {
       if (err?.data?.code === 'VOTING_CLOSED') {
         if (err.data.votes) setVotes(err.data.votes);
-        setVoteError('Voting is closed because the reveal has already started.');
+        setVotingClosed(true);
+        setVoteError('');
       } else {
         setVoteError(err.message || 'Could not save vote');
       }
@@ -833,6 +913,7 @@ function RevealPage() {
     try {
       if (!isPreviewMode) {
         const data = await genderService.revealGender(code, options);
+        setVotingClosed(true);
         setGender(data.gender);
         if (Array.isArray(data.genders)) setGenders(data.genders);
         // Only follow shared revealStartedAt sync if live-synced or early host trigger
@@ -884,6 +965,8 @@ function RevealPage() {
         eventTitle: preferences.eventTitle || '',
         customMessage: preferences.customMessage || '',
         themeKey: preferences.theme || 'classic',
+        boyEmoji: preferences.boyEmoji || '👦',
+        girlEmoji: preferences.girlEmoji || '👧',
         votes: votes.total > 0 ? votes : null,
       });
       if (result === 'downloaded' || result === 'shared') {
@@ -1002,14 +1085,18 @@ function RevealPage() {
           </div>
 
           {preferences.votingEnabled !== false && !isPreviewMode && (
-            <TeamVoteWidget
-              votes={votes}
-              myVote={myVote}
-              babyCount={preferences.babyCount || 1}
-              onVote={handleCastVote}
-              submitting={votingBusy}
-              error={voteError}
-            />
+            <div className="space-y-3">
+              {!votingClosed && <GuestNameChip name={guestName} onSave={handleSaveGuestName} />}
+              <TeamVoteWidget
+                votes={votes}
+                myVote={myVote}
+                babyCount={preferences.babyCount || 1}
+                onVote={handleCastVote}
+                submitting={votingBusy}
+                closed={votingClosed}
+                error={voteError}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -1107,153 +1194,188 @@ function RevealPage() {
     );
   }
 
-  // NEW: Scheduled Countdown Waiting Lobby
+  // Scheduled Countdown Waiting Lobby (Google/Apple minimalist mobile-first hierarchy)
   if (step === 'scheduled-lobby') {
     const parts = formatRemainingParts(remainingMs ?? 0);
     const revealUrl = window.location.href;
+    const isImminent = (remainingMs ?? Infinity) <= 5 * 60 * 1000;
 
     return (
-      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
+      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-8 sm:py-12">
         <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={!isPreviewMode} />
 
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-16 left-10 w-80 h-80 bg-pink-500/18 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute bottom-16 right-10 w-96 h-96 bg-blue-500/18 rounded-full blur-3xl animate-pulse" />
+          <div className="absolute top-16 left-10 w-80 h-80 bg-pink-500/20 rounded-full blur-3xl animate-pulse" />
+          <div className="absolute bottom-16 right-10 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" />
         </div>
         <div className="stars" />
 
-        <div className="relative z-10 w-full max-w-lg text-center space-y-6 pb-28 sm:pb-8">
-          <div>
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3.5 py-1.5 text-xs font-semibold text-indigo-200 mb-4">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              Scheduled Gender Reveal
-              {viewerCount > 1 && <span className="text-white/60">· {viewerCount} here</span>}
+        <div className="relative z-10 w-full max-w-md text-center space-y-5 pb-24 sm:pb-8">
+          {/* Layer 1: Calm Hero Header */}
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] border border-white/15 px-3 py-1 text-[11px] font-medium text-indigo-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Scheduled Reveal
+              {viewerCount > 1 && <span className="text-white/55">· {viewerCount} here</span>}
             </span>
 
-            <h1 className="text-3xl sm:text-5xl font-extrabold text-white mb-2">
+            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white pt-1">
               {preferences.eventTitle || 'The Big Reveal'}
             </h1>
-            <p className="text-white/65 text-sm sm:text-base">
-              Unlocks automatically on <span className="text-white font-semibold">{formatScheduledDateTime(preferences.scheduledAt)}</span>
+            <p className="text-white/60 text-xs sm:text-sm">
+              Unlocks <span className="text-white/90 font-medium">{formatScheduledDateTime(preferences.scheduledAt)}</span>
             </p>
+            <RoomGuestsPills names={roomGuests} />
           </div>
 
-          {/* 4-Tile Live Countdown Clock */}
+          {/* Layer 2: Sculpted 4-Tile Countdown */}
           <div
             aria-label="Countdown to reveal"
-            className="grid grid-cols-4 gap-2.5 sm:gap-3.5 max-w-md mx-auto"
+            className="grid grid-cols-4 gap-2 sm:gap-3"
           >
             {[
               [parts.days, 'DAYS'],
-              [parts.hours, 'HOURS'],
+              [parts.hours, 'HRS'],
               [parts.minutes, 'MIN'],
               [parts.seconds, 'SEC'],
-            ].map(([value, label]) => (
+            ].map(([value, label], idx) => (
               <div
                 key={label}
-                className="rounded-2xl bg-white/[0.08] border border-white/15 py-4 sm:py-5 px-2 backdrop-blur-md shadow-lg"
+                className={`rounded-2xl border py-3.5 sm:py-5 px-1.5 backdrop-blur-md shadow-lg ${
+                  idx === 3
+                    ? 'bg-indigo-500/20 border-indigo-400/35'
+                    : 'bg-white/[0.07] border-white/15'
+                }`}
               >
-                <div className="font-display font-extrabold text-3xl sm:text-5xl text-white tabular-nums leading-none">
+                <div className="font-display font-extrabold text-2xl sm:text-5xl text-white tabular-nums leading-none">
                   {value}
                 </div>
-                <div className="text-[10px] sm:text-xs font-semibold tracking-[0.16em] text-white/50 mt-2">
+                <div className="text-[9px] sm:text-xs font-semibold tracking-[0.14em] text-white/45 mt-1.5">
                   {label}
                 </div>
               </div>
             ))}
           </div>
 
-          {/* Add to Calendar + Sound Check row */}
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <a
-              href={buildGoogleCalendarUrl({
-                title: preferences.eventTitle,
-                startIso: preferences.scheduledAt,
-                revealUrl,
-              })}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors"
-            >
-              <CalendarIcon className="w-3.5 h-3.5" />
-              <span>Google Calendar</span>
-            </a>
-            <button
-              type="button"
-              onClick={() =>
-                downloadIcsFile({
-                  title: preferences.eventTitle,
-                  startIso: preferences.scheduledAt,
-                  revealUrl,
-                })
-              }
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors"
-            >
-              <DownloadIcon className="w-3.5 h-3.5" />
-              <span>Download .ics</span>
-            </button>
-            {preferences.soundEnabled && (
+          {/* Layer 3: Compact Single-Row Utility Bar (Progressive Disclosure) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  unlockAudio();
-                  primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
-                }}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs font-semibold transition-colors ${
-                  isAudioUnlocked
-                    ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-200'
-                    : 'bg-amber-400 text-slate-900 border-amber-300 hover:bg-amber-300'
+                onClick={() => setShowCalMenu(open => !open)}
+                aria-expanded={showCalMenu}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-medium transition-colors ${
+                  showCalMenu
+                    ? 'bg-white/15 border-white/30 text-white'
+                    : 'bg-white/[0.07] hover:bg-white/15 border-white/15 text-white/85'
                 }`}
               >
-                <VolumeOnIcon className="w-3.5 h-3.5" />
-                <span>{isAudioUnlocked ? 'Party sound ready' : 'Tap to enable sound'}</span>
+                <CalendarIcon className="w-3.5 h-3.5 text-indigo-200" />
+                <span>Add to calendar</span>
               </button>
+
+              {preferences.soundEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockAudio();
+                    primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-medium transition-colors ${
+                    isAudioUnlocked
+                      ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                      : isImminent
+                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-semibold hover:bg-amber-300'
+                        : 'bg-white/[0.07] hover:bg-white/15 border-white/15 text-white/85'
+                  }`}
+                >
+                  <VolumeOnIcon className={`w-3.5 h-3.5 ${isAudioUnlocked ? 'text-emerald-300' : isImminent ? 'text-slate-950' : 'text-amber-300'}`} />
+                  <span>{isAudioUnlocked ? 'Sound ready' : 'Enable sound'}</span>
+                </button>
+              )}
+            </div>
+
+            {showCalMenu && (
+              <div className="inline-flex items-center justify-center gap-2 rounded-full bg-white/[0.08] border border-white/15 px-3 py-1.5 backdrop-blur-md animate-fade-in">
+                <a
+                  href={buildGoogleCalendarUrl({
+                    title: preferences.eventTitle,
+                    startIso: preferences.scheduledAt,
+                    revealUrl,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-white/10 text-xs font-medium text-white transition-colors"
+                >
+                  <CalendarIcon className="w-3 h-3 text-indigo-200" />
+                  <span>Google</span>
+                </a>
+                <span className="w-px h-3.5 bg-white/15" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadIcsFile({
+                      title: preferences.eventTitle,
+                      startIso: preferences.scheduledAt,
+                      revealUrl,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-white/10 text-xs font-medium text-white transition-colors"
+                >
+                  <DownloadIcon className="w-3 h-3 text-indigo-200" />
+                  <span>Apple / .ics</span>
+                </button>
+              </div>
             )}
           </div>
 
-          {/* Live Team Boy vs Team Girl Guest Poll */}
-          {preferences.votingEnabled !== false && (
-            <TeamVoteWidget
-              votes={votes}
-              myVote={myVote}
-              babyCount={preferences.babyCount || 1}
-              onVote={handleCastVote}
-              submitting={votingBusy}
-              error={voteError}
-            />
+          {/* Layer 4: Optional Guest Name + Live Team Boy vs Team Girl Poll */}
+          {!isPreviewMode && (
+            <div className="space-y-3">
+              {!votingClosed && <GuestNameChip name={guestName} onSave={handleSaveGuestName} />}
+              {preferences.votingEnabled !== false && (
+                <TeamVoteWidget
+                  votes={votes}
+                  myVote={myVote}
+                  babyCount={preferences.babyCount || 1}
+                  onVote={handleCastVote}
+                  submitting={votingBusy}
+                  closed={votingClosed}
+                  error={voteError}
+                />
+              )}
+            </div>
           )}
 
-          {/* Host-Only Controls (Clearly marked private to signed-in host) */}
+          {/* Layer 5: Minimal Private Host Strip */}
           {isHost ? (
-            <div className="w-full max-w-md mx-auto rounded-3xl bg-amber-400/[0.08] border border-amber-300/25 p-4 sm:p-5 backdrop-blur-md text-center space-y-3">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 border border-amber-300/30 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-200">
-                <ShieldCheckIcon className="w-3.5 h-3.5 text-amber-300" />
+            <div className="rounded-2xl bg-amber-400/[0.07] border border-amber-300/20 px-4 py-3 backdrop-blur-md space-y-2.5">
+              <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-amber-200/95">
+                <ShieldCheckIcon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span>Host Controls · Only visible to you</span>
               </div>
-              <p className="text-white/65 text-xs leading-relaxed">
-                You&apos;re seeing this because you&apos;re signed in to your host account. Guests only see the countdown and voting poll.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={loading}
                   onClick={() => startReveal({ forceStart: true })}
-                  className="px-5 py-2.5 rounded-full bg-white text-slate-900 font-semibold text-xs sm:text-sm hover:bg-slate-100 shadow-sm transition-colors disabled:opacity-50"
+                  className="py-2.5 px-3 rounded-full bg-white text-slate-900 font-semibold text-xs hover:bg-slate-100 shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   {loading ? 'Starting…' : 'Start Reveal Early'}
                 </button>
                 <button
                   type="button"
+                  aria-label="Reschedule in Dashboard"
                   onClick={() => navigate('/dashboard')}
-                  className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white/90 text-xs sm:text-sm font-medium transition-colors"
+                  className="py-2.5 px-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white/90 text-xs font-medium transition-colors whitespace-nowrap"
                 >
-                  Reschedule in Dashboard
+                  Reschedule
                 </button>
               </div>
             </div>
           ) : (
-            <p className="text-white/45 text-xs">
-              Keep this page open. The countdown and reveal start automatically at zero!
+            <p className="text-white/45 text-[11px]">
+              Starts automatically at zero. Stay on this page!
             </p>
           )}
         </div>
@@ -1311,12 +1433,17 @@ function RevealPage() {
               </p>
             </div>
 
-            {isSynced && viewerCount > 1 && (
-              <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 backdrop-blur-md rounded-full px-4 py-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-white/85 text-sm font-medium">
-                  {viewerCount - 1} {viewerCount - 1 === 1 ? 'guest is' : 'guests are'} watching
-                </span>
+            {isSynced && (viewerCount > 1 || roomGuests.length > 0) && (
+              <div className="space-y-2">
+                {viewerCount > 1 && (
+                  <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 backdrop-blur-md rounded-full px-4 py-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="text-white/85 text-sm font-medium">
+                      {viewerCount - 1} {viewerCount - 1 === 1 ? 'guest is' : 'guests are'} watching
+                    </span>
+                  </div>
+                )}
+                <RoomGuestsPills names={roomGuests} />
               </div>
             )}
 
@@ -1376,16 +1503,20 @@ function RevealPage() {
               )}
             </div>
 
-            {/* Optional Pre-Reveal Guess for guests */}
+            {/* Optional Pre-Reveal Guess (or clean read-only summary if reveal already happened) */}
             {!isPreviewMode && preferences.votingEnabled !== false && (!isSynced || !isHost) && (
-              <TeamVoteWidget
-                votes={votes}
-                myVote={myVote}
-                babyCount={preferences.babyCount || 1}
-                onVote={handleCastVote}
-                submitting={votingBusy}
-                error={voteError}
-              />
+              <div className="space-y-3">
+                {!votingClosed && <GuestNameChip name={guestName} onSave={handleSaveGuestName} />}
+                <TeamVoteWidget
+                  votes={votes}
+                  myVote={myVote}
+                  babyCount={preferences.babyCount || 1}
+                  onVote={handleCastVote}
+                  submitting={votingBusy}
+                  closed={votingClosed}
+                  error={voteError}
+                />
+              </div>
             )}
 
             <p className="text-white/50 text-xs sm:text-sm">
@@ -1395,7 +1526,7 @@ function RevealPage() {
             </p>
           </div>
         ) : (
-          <div className="relative z-10 text-center animate-fade-in max-w-md w-full space-y-6 pb-24 sm:pb-6">
+          <div className="relative z-10 text-center animate-fade-in max-w-md w-full space-y-5 pb-24 sm:pb-6">
             <div>
               {preferences.eventTitle && (
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-300 mb-3">
@@ -1403,36 +1534,45 @@ function RevealPage() {
                 </p>
               )}
               <div className="flex justify-center mb-4 animate-float">
-                <GiftBoxIllustration className="w-28 h-28" />
+                <GiftBoxIllustration className="w-24 h-24 sm:w-28 sm:h-28" />
               </div>
-              <h1 className="text-4xl md:text-5xl font-extrabold text-white mb-3">Get ready...</h1>
-              <p className="text-white/65 text-base">
+              <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-2">Get ready...</h1>
+              <p className="text-white/65 text-sm sm:text-base">
                 The big moment is coming! Stay on this page and the reveal will start automatically.
               </p>
             </div>
 
-            {viewerCount > 1 && (
-              <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 rounded-full px-4 py-1.5">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-white/80 text-sm">
-                  Watching with {viewerCount - 1} {viewerCount - 1 === 1 ? 'other' : 'others'}
-                </span>
+            {(viewerCount > 1 || roomGuests.length > 0) && (
+              <div className="space-y-2">
+                {viewerCount > 1 && (
+                  <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 rounded-full px-4 py-1.5">
+                    <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="text-white/80 text-sm">
+                      Watching with {viewerCount - 1} {viewerCount - 1 === 1 ? 'other' : 'others'}
+                    </span>
+                  </div>
+                )}
+                <RoomGuestsPills names={roomGuests} />
               </div>
             )}
 
-            {preferences.votingEnabled !== false && (
-              <TeamVoteWidget
-                votes={votes}
-                myVote={myVote}
-                babyCount={preferences.babyCount || 1}
-                onVote={handleCastVote}
-                submitting={votingBusy}
-                error={voteError}
-              />
-            )}
+            <div className="space-y-3">
+              <GuestNameChip name={guestName} onSave={handleSaveGuestName} />
+              {preferences.votingEnabled !== false && (
+                <TeamVoteWidget
+                  votes={votes}
+                  myVote={myVote}
+                  babyCount={preferences.babyCount || 1}
+                  onVote={handleCastVote}
+                  submitting={votingBusy}
+                  closed={votingClosed}
+                  error={voteError}
+                />
+              )}
+            </div>
 
-            <div className="pt-5 border-t border-white/10">
-              <p className="text-white/45 text-xs mb-2">Are you the host?</p>
+            <div className="pt-4 border-t border-white/10">
+              <p className="text-white/45 text-xs mb-1.5">Are you the host?</p>
               <button
                 onClick={() => navigate(`/auth?mode=login&redirect=/reveal/${code}`)}
                 className="inline-flex items-center gap-2 text-indigo-300 hover:text-indigo-200 text-sm font-semibold transition-colors"

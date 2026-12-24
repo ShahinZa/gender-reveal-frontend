@@ -256,6 +256,15 @@ test('host and guests reveal together, and late guests join the completed reveal
     await guest.goto(`http://127.0.0.1:3000/reveal/${user.revealCode}`);
     await expect(guest.getByRole('button',{name:'Reveal Now'})).toHaveCount(0);
     await expect(guest.getByText('Are you the host?')).toBeVisible();
+    // Guest can optionally add their name in the synced lobby so host sees them live and on heart reactions
+    await guest.getByRole('button', { name: 'Add your name (optional)' }).click();
+    await guest.getByLabel('Your name (optional)').fill('Uncle Mike');
+    await guest.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(guest.getByText('Joining as Uncle Mike')).toBeVisible();
+    await expect(page.getByLabel('Guests in room')).toContainText('Uncle Mike');
+    await reviewScreenshot(guest, 'synced-guest-lobby');
+    await guest.getByRole('button', { name: 'Send heart reaction' }).click();
+    await expect(page.getByText('Uncle Mike').last()).toBeVisible();
     await page.getByRole('button',{name:'Reveal Now'}).click();
     await expect(page.getByRole('heading',{name:'BOY!',exact:true})).toBeVisible();
     await expect(guest.getByRole('heading',{name:'BOY!',exact:true})).toBeVisible();
@@ -449,6 +458,11 @@ test('host who already knows can set mixed twins, schedule a party, receive live
     await expect(guest.getByRole('heading', { name: "Baby Alex's Reveal" })).toBeVisible();
     await expect(guest.getByLabel('Countdown to reveal')).toBeVisible();
     await expect(guest.getByText('Host Controls · Only visible to you')).toHaveCount(0);
+    // Guest optionally adds their name, votes, and switches choice before reveal, keeping total strictly at 1
+    await guest.getByRole('button', { name: 'Add your name (optional)' }).click();
+    await guest.getByLabel('Your name (optional)').fill('Aunt Sarah');
+    await guest.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(guest.getByText('Joining as Aunt Sarah')).toBeVisible();
     await guest.getByRole('button', { name: /Twin Boys/ }).click();
     await expect(guest.getByText('1 vote')).toBeVisible();
     await expect(guest.getByText(/one vote per device/i)).toBeVisible();
@@ -456,6 +470,7 @@ test('host who already knows can set mixed twins, schedule a party, receive live
     // Guest can fix a mistake and switch their guess before the reveal, keeping total strictly at 1
     await guest.getByRole('button', { name: /Boy & Girl/ }).click();
     await expect(guest.getByRole('button', { name: /Boy & Girl/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(guest.getByRole('button', { name: /Boy & Girl/ })).toContainText('Aunt Sarah');
     await expect(guest.getByText('1 vote')).toBeVisible();
 
     // Clearing localStorage + reloading still keeps the device bound to 1 vote via server-signed HttpOnly cookie
@@ -465,9 +480,10 @@ test('host who already knows can set mixed twins, schedule a party, receive live
     await expect(guest.getByRole('button', { name: /Boy & Girl/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(guest.getByText('1 vote')).toBeVisible();
 
-    // Host can optionally expand Guest Voting Results on Dashboard to see the live tally
+    // Host can optionally expand Guest Voting Results on Dashboard to see the live tally and named voters
     await page.getByRole('button', { name: /Guest Voting Results/ }).click();
     await expect(page.locator('#guest-voting-results-panel')).toContainText('Total: 1 guest vote');
+    await expect(page.locator('#guest-voting-results-panel')).toContainText('Aunt Sarah');
     await expect(page.locator('#guest-voting-results-panel')).toContainText('100%');
     await reviewScreenshot(page, 'dashboard-voting-results');
 
@@ -487,6 +503,20 @@ test('host who already knows can set mixed twins, schedule a party, receive live
     // Replay works cleanly
     await guest.getByRole('button', { name: /Replay/ }).click();
     await expect(guest.getByRole('heading', { name: 'BOY & GIRL!', exact: true })).toBeVisible({ timeout: 15000 });
+
+    // Latecomer arriving after voting closed sees read-only Final guest guesses (no clickable vote buttons, no error alert)
+    const lateContext = await browser.newContext();
+    const lateGuest = await lateContext.newPage();
+    try {
+      await lateGuest.goto(`http://127.0.0.1:3000/reveal/${user.revealCode}`);
+      await expect(lateGuest.getByText('Final guest guesses')).toBeVisible();
+      await expect(lateGuest.getByText('Voting closed · 1 vote')).toBeVisible();
+      await expect(lateGuest.getByText('Aunt Sarah')).toBeVisible();
+      await expect(lateGuest.getByRole('button', { name: /Twin Boys/ })).toHaveCount(0);
+      await expect(lateGuest.getByRole('alert')).toHaveCount(0);
+    } finally {
+      await lateContext.close();
+    }
   } finally {
     await guestContext.close();
   }
@@ -506,11 +536,14 @@ test('scheduled reveal unlocks automatically when countdown reaches zero, and la
   await reviewScreenshot(page, 'reveal-celebration');
 
   // Latecomer arriving after scheduled time gets an unlocked "Reveal Now" screen instead of an instant spoiler
+  // And since nobody voted before reveal closed, the closed voting box stays cleanly hidden
   const lateContext = await browser.newContext();
   const latePage = await lateContext.newPage();
   try {
     await latePage.goto(`http://127.0.0.1:3000/reveal/${user.revealCode}`);
     await expect(latePage.getByText('The reveal is unlocked!')).toBeVisible();
+    await expect(latePage.getByText('Cast your guess')).toHaveCount(0);
+    await expect(latePage.getByText('Final guest guesses')).toHaveCount(0);
     await latePage.getByRole('button', { name: 'Reveal Now' }).click();
     await expect(latePage.getByRole('heading', { name: 'BOY!', exact: true })).toBeVisible({ timeout: 15000 });
   } finally {

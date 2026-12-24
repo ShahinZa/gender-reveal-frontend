@@ -44,10 +44,12 @@ const genderService = {
   },
 
   /**
-   * Cast or update a guest prediction vote (Team Boy / Team Girl / Mixed)
+   * Cast or update a guest prediction vote (Team Boy / Team Girl / Mixed) with optional guest name
    */
-  async castVote(code, voterId, choice) {
-    return apiClient.post('/api/vote', { code, voterId, choice }, true, revealHeaders(code));
+  async castVote(code, voterId, choice, voterName = undefined) {
+    const payload = { code, voterId, choice };
+    if (voterName !== undefined) payload.voterName = voterName;
+    return apiClient.post('/api/vote', payload, true, revealHeaders(code));
   },
 
   /**

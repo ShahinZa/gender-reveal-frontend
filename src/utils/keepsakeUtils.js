@@ -31,7 +31,24 @@ const drawHeart = (ctx, cx, cy, size, fill) => {
   ctx.restore();
 };
 
-const drawGenderCrest = (ctx, cx, cy, radius, gender) => {
+const drawRoundedRect = (ctx, x, y, w, h, r) => {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+};
+
+const drawGenderCrest = (ctx, cx, cy, radius, gender, emoji = '') => {
   const isBoy = gender === 'boy';
   const rimGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
   if (isBoy) {
@@ -69,50 +86,65 @@ const drawGenderCrest = (ctx, cx, cy, radius, gender) => {
   ctx.lineWidth = 6;
   ctx.stroke();
 
-  // Vector gender symbol centered inside
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = Math.max(7, radius * 0.1);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  if (isBoy) {
-    const r = radius * 0.31;
-    const ox = cx - radius * 0.09;
-    const oy = cy + radius * 0.1;
-    ctx.beginPath();
-    ctx.arc(ox, oy, r, 0, Math.PI * 2);
-    ctx.stroke();
-    const sx = ox + r * 0.72;
-    const sy = oy - r * 0.72;
-    const ex = cx + radius * 0.42;
-    const ey = cy - radius * 0.42;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(ex, ey);
-    ctx.moveTo(ex - radius * 0.25, ey);
-    ctx.lineTo(ex, ey);
-    ctx.lineTo(ex, ey + radius * 0.25);
-    ctx.stroke();
+  // Render the exact selected skin-toned reveal emoji centered inside the medallion
+  const useEmoji = typeof emoji === 'string' && emoji.length > 0 && !/^[a-z0-9_-]+$/i.test(emoji);
+  if (useEmoji) {
+    ctx.save();
+    const emojiSize = Math.round(radius * 1.08);
+    ctx.font = `${emojiSize}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    ctx.fillText(emoji, cx, cy + Math.round(radius * 0.06));
+    ctx.restore();
   } else {
-    const r = radius * 0.31;
-    const oy = cy - radius * 0.13;
-    ctx.beginPath();
-    ctx.arc(cx, oy, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx, oy + r);
-    ctx.lineTo(cx, cy + radius * 0.5);
-    ctx.moveTo(cx - radius * 0.2, cy + radius * 0.34);
-    ctx.lineTo(cx + radius * 0.2, cy + radius * 0.34);
-    ctx.stroke();
+    // Vector gender symbol fallback
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(7, radius * 0.1);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (isBoy) {
+      const r = radius * 0.31;
+      const ox = cx - radius * 0.09;
+      const oy = cy + radius * 0.1;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      const sx = ox + r * 0.72;
+      const sy = oy - r * 0.72;
+      const ex = cx + radius * 0.42;
+      const ey = cy - radius * 0.42;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
+      ctx.moveTo(ex - radius * 0.25, ey);
+      ctx.lineTo(ex, ey);
+      ctx.lineTo(ex, ey + radius * 0.25);
+      ctx.stroke();
+    } else {
+      const r = radius * 0.31;
+      const oy = cy - radius * 0.13;
+      ctx.beginPath();
+      ctx.arc(cx, oy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, oy + r);
+      ctx.lineTo(cx, cy + radius * 0.5);
+      ctx.moveTo(cx - radius * 0.2, cy + radius * 0.34);
+      ctx.lineTo(cx + radius * 0.2, cy + radius * 0.34);
+      ctx.stroke();
+    }
   }
 
   drawFourPointStar(ctx, cx + radius * 0.82, cy - radius * 0.74, 18, 6, isBoy ? '#e0f2fe' : '#fce7f3');
 };
 
 /**
- * Render a crisp 1080x1350 vector-styled announcement keepsake card on HTML5 Canvas
- * and return a PNG Blob.
+ * Render a crisp 1080x1350 announcement keepsake card on HTML5 Canvas
+ * matching the live Reveal Celebration medallion & selected skin-toned emoji.
  */
 export const createKeepsakeBlob = async ({
   gender,
@@ -121,6 +153,8 @@ export const createKeepsakeBlob = async ({
   eventTitle = '',
   customMessage = '',
   themeKey = 'classic',
+  boyEmoji = '👦',
+  girlEmoji = '👧',
   votes = null,
 }) => {
   const canvas = document.createElement('canvas');
@@ -190,7 +224,7 @@ export const createKeepsakeBlob = async ({
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.roundRect(64, 64, canvas.width - 128, canvas.height - 128, 52);
+  drawRoundedRect(ctx, 64, 64, canvas.width - 128, canvas.height - 128, 52);
   ctx.fill();
   ctx.stroke();
 
@@ -209,12 +243,12 @@ export const createKeepsakeBlob = async ({
   ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
   ctx.fillText(summary.eyebrow, 540, 310);
 
-  // Bespoke vector crest(s)
+  // Medallion(s) matching the live Reveal Celebration chosen emoji
   const radius = list.length === 1 ? 128 : list.length === 2 ? 102 : 82;
   const spacing = list.length === 1 ? 0 : list.length === 2 ? 255 : 210;
   list.forEach((g, idx) => {
     const offset = (idx - (list.length - 1) / 2) * spacing;
-    drawGenderCrest(ctx, 540 + offset, 535, radius, g);
+    drawGenderCrest(ctx, 540 + offset, 535, radius, g, g === 'boy' ? boyEmoji : girlEmoji);
   });
 
   // Main Headline

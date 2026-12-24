@@ -1478,6 +1478,23 @@ function Dashboard() {
                               <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                                 {row.count} {row.count === 1 ? 'vote' : 'votes'}
                               </p>
+                              {Array.isArray(votesData.voters?.[row.id]) && votesData.voters[row.id].length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-black/5 dark:border-white/10">
+                                  {votesData.voters[row.id].slice(0, 6).map((name, idx) => (
+                                    <span
+                                      key={`${name}-${idx}`}
+                                      className="rounded-full bg-white/80 dark:bg-slate-900/70 border border-black/10 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate max-w-[110px]"
+                                    >
+                                      {name}
+                                    </span>
+                                  ))}
+                                  {votesData.voters[row.id].length > 6 && (
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 px-1">
+                                      +{votesData.voters[row.id].length - 6} more
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
