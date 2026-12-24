@@ -19,6 +19,7 @@ export default defineConfig({
     open: false
   },
   build: {
-    outDir: 'build'
+    outDir: 'build',
+    target: ['es2020', 'safari14']
   }
 })

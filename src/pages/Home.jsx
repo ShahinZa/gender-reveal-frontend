@@ -46,7 +46,7 @@ const formatDemoClock = totalSec => {
 function Home() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [signedOutBanner, setSignedOutBanner] = useState(() => searchParams.get('signedOut') === '1');
 
   useEffect(() => {
@@ -77,6 +77,24 @@ function Home() {
     }, 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Keep iPhone Safari notch & bottom bar dark while full-screen Demo Overlay is open
+  useEffect(() => {
+    if (!demoActive) return undefined;
+    const root = document.documentElement;
+    const body = document.body;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    root.classList.add('reveal-dark-surface');
+    body.classList.add('reveal-dark-surface');
+    if (meta) meta.setAttribute('content', '#0b1020');
+    return () => {
+      root.classList.remove('reveal-dark-surface');
+      body.classList.remove('reveal-dark-surface');
+      const isDark = root.classList.contains('dark');
+      root.style.backgroundColor = isDark ? '#0b1020' : '#f8fafc';
+      if (meta) meta.setAttribute('content', isDark ? '#0b1020' : '#ffffff');
+    };
+  }, [demoActive]);
 
   useEffect(
     () => () => {
@@ -194,14 +212,6 @@ function Home() {
   const boyPct = demoPollChoice === 'boy' ? 62 : demoPollChoice === 'girl' ? 54 : 58;
   const girlPct = 100 - boyPct;
   const demoClock = formatDemoClock(demoClockSec);
-
-  if (loading) {
-    return (
-      <div className="min-h-viewport bg-studio-bg dark:bg-[#0b1020] flex items-center justify-center">
-        <div className="w-9 h-9 border-[3px] border-slate-200 dark:border-slate-700 border-t-slate-900 dark:border-t-white rounded-full animate-spin" />
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-viewport bg-studio-bg dark:bg-[#0b1020] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
@@ -377,15 +387,15 @@ function Home() {
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 dark:bg-indigo-500/20 border border-indigo-200/80 dark:border-indigo-400/35 px-3 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-100">
                       <SparklesIcon className="w-3.5 h-3.5 text-amber-500 dark:text-amber-300" />
-                      Interactive Demo · No Sign-up Needed
+                      Quick Mini Demo · No Sign-up Needed
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300/90">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
                       Sample guest view
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-white/60 mb-4 leading-relaxed">
-                    Test how your guests experience the live countdown, voting poll, and reveal animation before creating a free account.
+                  <p className="text-xs text-slate-600 dark:text-white/65 mb-4 leading-relaxed">
+                    Try a quick preview of what your guests see. Create a free account to unlock full customization for your real reveal.
                   </p>
 
                   {/* Live Ticking Scheduled Countdown Preview */}
@@ -524,9 +534,39 @@ function Home() {
                       <span>Try girl demo</span>
                     </button>
                   </div>
-                  <p className="text-slate-500 dark:text-white/50 text-[11px] text-center mt-3">
-                    Preview mode only: try the countdown, music &amp; animations before creating your free reveal.
-                  </p>
+                  {/* What unlocks with a free account */}
+                  <div className="mt-4 pt-3.5 border-t border-slate-200/80 dark:border-white/10">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-white/85">
+                        Unlock full customization free after sign-up:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => goCreate('known')}
+                        className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 hover:underline whitespace-nowrap"
+                      >
+                        Customize yours →
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        'Custom MP3 music',
+                        '4 color themes',
+                        'Twins & triplets',
+                        'Skin-tone emojis',
+                        'Scheduled date & time',
+                        'Guest password',
+                      ].map(perk => (
+                        <span
+                          key={perk}
+                          className="inline-flex items-center gap-1 rounded-full bg-slate-100/90 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 px-2.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-white/75"
+                        >
+                          <CheckIcon className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>{perk}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -784,14 +824,18 @@ function DemoOverlay({ step, gender, revealStyle, count, onClose, onMoreConfetti
       <button
         aria-label="Close demo"
         onClick={onClose}
-        className="fixed top-4 right-4 z-50 text-white/70 hover:text-white bg-black/30 hover:bg-black/50 rounded-full p-2.5 transition-all"
+        style={{ top: 'max(1rem, calc(env(safe-area-inset-top) + 0.5rem))' }}
+        className="fixed right-4 z-50 text-white/70 hover:text-white bg-black/30 hover:bg-black/50 rounded-full p-2.5 transition-all"
       >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
         </svg>
       </button>
 
-      <div className="fixed top-4 left-4 z-50 bg-white/10 backdrop-blur-sm text-white/85 text-xs font-medium px-3 py-1.5 rounded-full border border-white/15">
+      <div
+        style={{ top: 'max(1rem, calc(env(safe-area-inset-top) + 0.5rem))' }}
+        className="fixed left-4 z-50 bg-white/10 backdrop-blur-sm text-white/85 text-xs font-medium px-3 py-1.5 rounded-full border border-white/15"
+      >
         Demo Mode
       </div>
 

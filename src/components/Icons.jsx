@@ -390,7 +390,7 @@ export const OnesieIcon = ({ className = 'w-5 h-5' }) => (
  * Maps any saved reveal icon/emoji key (including legacy saved emojis) to a sleek custom SVG.
  */
 export const RevealChoiceIcon = ({ iconKey = '👦', gender = 'boy', className = 'w-5 h-5' }) => {
-  const clean = String(iconKey || '').replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
+  const clean = String(iconKey || '').replace(/\uD83C[\uDFFB-\uDFFF]/g, '');
   switch (clean) {
     case '🚀':
     case 'rocket':
@@ -566,7 +566,7 @@ export const RevealHeroMedallion = ({
       : size === 'md'
         ? 'text-6xl sm:text-7xl'
         : 'text-7xl sm:text-8xl';
-  const isEmojiKey = typeof iconKey === 'string' && /\p{Extended_Pictographic}/u.test(iconKey);
+  const isEmojiKey = typeof iconKey === 'string' && iconKey.length > 0 && !/^[a-z0-9_-]+$/i.test(iconKey);
 
   const ringGrad = isBoy
     ? 'from-sky-300 via-blue-400 to-cyan-300'

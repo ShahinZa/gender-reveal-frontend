@@ -164,7 +164,8 @@ test('reveal mode recovers from load and save failures without pretending a chan
 test('home explains the two links, and both demos can be played and closed', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Keep the secret/ })).toBeVisible();
-  await expect(page.getByText('Interactive Demo · No Sign-up Needed')).toBeVisible();
+  await expect(page.getByText('Quick Mini Demo · No Sign-up Needed')).toBeVisible();
+  await expect(page.getByText('Unlock full customization free after sign-up:')).toBeVisible();
   const initialSec = await page.getByTestId('demo-clock-sec').textContent();
   await expect.poll(() => page.getByTestId('demo-clock-sec').textContent(), { timeout: 3500 }).not.toBe(initialSec);
   await noOverflow(page);

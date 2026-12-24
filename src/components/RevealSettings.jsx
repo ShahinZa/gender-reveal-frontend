@@ -298,7 +298,7 @@ const RevealSettings = forwardRef(function RevealSettings(
       const prev = prefsRef.current;
       const next = { ...prev, skinTone };
       for (const kind of ['boy', 'girl']) {
-        const base = prev[`${kind}Emoji`].replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
+        const base = prev[`${kind}Emoji`].replace(/\uD83C[\uDFFB-\uDFFF]/g, '');
         next[`${kind}Emoji`] = EMOJI_OPTIONS[kind].find(item => item.base === base)?.supportsSkinTone
           ? applySkintone(base, skinTone)
           : base;

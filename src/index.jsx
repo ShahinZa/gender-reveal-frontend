@@ -3,6 +3,21 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
+// Recover cleanly if a browser holds a stale HTML shell after a fresh deploy
+window.addEventListener('vite:preloadError', event => {
+  try {
+    const key = 'br_preload_reload_at';
+    const last = Number(sessionStorage.getItem(key) || '0');
+    if (Date.now() - last > 15000) {
+      sessionStorage.setItem(key, String(Date.now()));
+      event.preventDefault();
+      window.location.reload();
+    }
+  } catch {
+    // Ignore storage errors
+  }
+});
+
 // Easter egg for curious developers 🥚
 console.log(
   '%c👶 Welcome, Developer! 👶',

@@ -30,6 +30,13 @@ input, textarea, select { font-size: 16px; }
     color-scheme: dark;
   }
 
+  /* Full-bleed dark cosmic canvas on Reveal / Waiting Room / Demo so iPhone notch, bottom bar & overscroll never show white gaps */
+  html.reveal-dark-surface,
+  body.reveal-dark-surface {
+    background-color: #0b1020 !important;
+    color-scheme: dark;
+  }
+
   body {
     @apply font-sans bg-studio-bg dark:bg-[#0b1020] min-h-screen text-slate-900 dark:text-slate-100 transition-colors duration-200;
     overflow-x: hidden;
@@ -157,6 +164,7 @@ input, textarea, select { font-size: 16px; }
 .min-h-viewport {
   min-height: 100vh;
   min-height: 100svh;
+  min-height: 100dvh;
 }
 
 .animate-scale-in {
