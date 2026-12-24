@@ -53,6 +53,33 @@ input, textarea, select { font-size: 16px; }
   input, select, textarea {
     @apply font-sans outline-none;
   }
+
+  /* Prevent iOS Safari / mobile WebKit native date & time inputs from overflowing containers */
+  input[type='date'],
+  input[type='time'] {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 2.75rem;
+    box-sizing: border-box;
+    -webkit-appearance: none;
+    appearance: none;
+    line-height: 1.25;
+  }
+
+  input[type='date']::-webkit-date-and-time-value,
+  input[type='time']::-webkit-date-and-time-value {
+    text-align: left;
+    min-width: 0;
+    width: 100%;
+  }
+
+  input[type='date']::-webkit-datetime-edit,
+  input[type='time']::-webkit-datetime-edit {
+    padding: 0;
+    min-width: 0;
+  }
 }
 
 @layer components {

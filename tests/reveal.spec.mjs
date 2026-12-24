@@ -427,6 +427,15 @@ test('host who already knows can set mixed twins, schedule a party, receive live
   await expect(page.getByRole('button', { name: 'Change date & time' })).toBeVisible();
   await page.getByRole('button', { name: 'Change date & time' }).click();
   await expect(page.locator('#inline-schedule-date')).toBeVisible();
+  // Verify date and time inputs never overflow their parent containers on any screen width
+  const pickerOverflow = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('input[type="date"], input[type="time"]')).some(el => {
+      const r = el.getBoundingClientRect();
+      const pr = el.parentElement.getBoundingClientRect();
+      return r.right > pr.right + 1 || r.right > window.innerWidth + 1;
+    })
+  );
+  expect(pickerOverflow).toBe(false);
   await reviewScreenshot(page, 'dashboard-inline-schedule');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open Party Lobby' })).toBeVisible();

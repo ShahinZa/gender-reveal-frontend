@@ -121,7 +121,7 @@ export default function RevealModeSelector({
 
       {/* Inline Party Scheduler when 'scheduled' is selected */}
       {!unavailable && revealMode === 'scheduled' && (
-        <div className="mt-3.5 rounded-2xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/40 dark:bg-indigo-950/35 p-4 space-y-3.5 animate-fade-in">
+        <div className="mt-3.5 rounded-2xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/40 dark:bg-indigo-950/35 p-4 space-y-3.5 overflow-hidden animate-fade-in">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
               Party Reveal Time {tzLabel ? `(${tzLabel})` : ''}
@@ -145,8 +145,8 @@ export default function RevealModeSelector({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0">
               <label htmlFor={`${name}-date`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Date
               </label>
@@ -155,10 +155,10 @@ export default function RevealModeSelector({
                 type="date"
                 value={dateVal}
                 onChange={e => handleDateChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/90 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
+                className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/90 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label htmlFor={`${name}-time`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Time
               </label>
@@ -167,7 +167,7 @@ export default function RevealModeSelector({
                 type="time"
                 value={timeVal}
                 onChange={e => handleTimeChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/90 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
+                className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/90 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
           </div>

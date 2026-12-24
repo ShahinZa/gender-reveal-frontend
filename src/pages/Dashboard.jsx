@@ -602,7 +602,7 @@ function Dashboard() {
               </button>
 
               {showInlineSchedule && (
-                <div className="mt-3.5 text-left rounded-2xl border border-indigo-200/90 dark:border-indigo-800/80 bg-white/95 dark:bg-slate-900/85 p-4 max-w-md mx-auto space-y-3 shadow-studio-sm animate-fade-in">
+                <div className="mt-3.5 text-left rounded-2xl border border-indigo-200/90 dark:border-indigo-800/80 bg-white/95 dark:bg-slate-900/85 p-4 max-w-md mx-auto space-y-3 shadow-studio-sm overflow-hidden animate-fade-in">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-200">
                       Party Reveal Time {localTzLabel ? `(${localTzLabel})` : ''}
@@ -635,8 +635,8 @@ function Dashboard() {
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
+                    <div className="min-w-0">
                       <label htmlFor="inline-schedule-date" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
                         Date
                       </label>
@@ -648,10 +648,10 @@ function Dashboard() {
                           const iso = fromLocalDateTimeInputs(e.target.value, inlineDateParts.time || '18:00');
                           if (iso) applyInlineScheduleIso(iso);
                         }}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                        className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                       />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <label htmlFor="inline-schedule-time" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
                         Time
                       </label>
@@ -664,7 +664,7 @@ function Dashboard() {
                           const iso = fromLocalDateTimeInputs(fallbackDate, e.target.value);
                           if (iso) applyInlineScheduleIso(iso);
                         }}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                        className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                       />
                     </div>
                   </div>
