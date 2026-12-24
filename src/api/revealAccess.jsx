@@ -13,3 +13,14 @@ export function revealHeaders(code) {
   const token = getRevealAccess(code);
   return token ? { 'X-Reveal-Token': token } : {};
 }
+export function clearAllRevealAccess() {
+  grants.clear();
+  try {
+    const keys = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith('reveal-access:')) keys.push(k);
+    }
+    keys.forEach(k => sessionStorage.removeItem(k));
+  } catch { /* Ignore private browsing storage errors. */ }
+}

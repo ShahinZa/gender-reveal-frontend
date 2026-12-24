@@ -1,75 +1,108 @@
 import { useMemo } from 'react';
-import { THEME_COLORS, INTENSITY_SETTINGS, DEFAULT_PREFERENCES, getEffectiveIntensityKey } from '../constants/revealThemes';
+import {
+  THEME_COLORS,
+  INTENSITY_SETTINGS,
+  DEFAULT_PREFERENCES,
+  getEffectiveIntensityKey,
+  normalizeGenderList,
+  summarizeGenderOutcome,
+} from '../constants/revealThemes';
 import { padColors, generateBalloonPositions, generateParticlePositions } from '../utils/balloonUtils';
 
-/**
- * Custom hook for reveal theme calculations
- * Single Responsibility: Compute theme-related values with memoization
- * Dependency Inversion: Depends on theme constants abstraction
- *
- * @param {Object} options - Hook options
- * @param {Object} options.preferences - User preferences
- * @param {string} options.gender - 'boy' or 'girl'
- * @returns {Object} Computed theme values
- */
-const useRevealTheme = ({ preferences, gender }) => {
-  const isBoy = gender === 'boy';
+const useRevealTheme = ({ preferences, gender, genders }) => {
+  const babyCount = preferences?.babyCount || (Array.isArray(genders) ? genders.length : 1) || 1;
+  const genderList = useMemo(
+    () => normalizeGenderList(gender, genders, babyCount),
+    [gender, genders, babyCount]
+  );
+  const summary = useMemo(() => summarizeGenderOutcome(genderList), [genderList]);
+  const outcome = summary.outcome; // 'boy' | 'girl' | 'mixed'
+  const isBoy = outcome === 'boy';
+  const isGirl = outcome === 'girl';
+  const isMixed = outcome === 'mixed';
 
-  // Memoize theme selection
-  const theme = useMemo(() => {
-    return THEME_COLORS[preferences?.theme] || THEME_COLORS.classic;
-  }, [preferences?.theme]);
+  const theme = useMemo(
+    () => THEME_COLORS[preferences?.theme] || THEME_COLORS.classic,
+    [preferences?.theme]
+  );
 
-  // Memoize intensity settings (stepped down on low-spec touch devices)
-  const intensity = useMemo(() => {
-    return INTENSITY_SETTINGS[getEffectiveIntensityKey(preferences?.animationIntensity)];
-  }, [preferences?.animationIntensity]);
+  const intensity = useMemo(
+    () => INTENSITY_SETTINGS[getEffectiveIntensityKey(preferences?.animationIntensity)],
+    [preferences?.animationIntensity]
+  );
 
-  // Memoize colors based on gender
   const colors = useMemo(() => {
-    const baseColors = isBoy ? theme.boy : theme.girl;
+    const baseColors = isBoy ? theme.boy : isGirl ? theme.girl : theme.mixed;
     return padColors(baseColors, 5);
-  }, [isBoy, theme]);
+  }, [isBoy, isGirl, theme]);
 
-  // Memoize background gradients
-  const backgrounds = useMemo(() => ({
-    main: isBoy ? theme.bgBoy : theme.bgGirl,
-    opening: isBoy ? theme.openingBgBoy : theme.openingBgGirl,
-    glow: isBoy ? theme.glowBoy : theme.glowGirl,
-  }), [isBoy, theme]);
+  const backgrounds = useMemo(
+    () => ({
+      main: isBoy ? theme.bgBoy : isGirl ? theme.bgGirl : theme.bgMixed,
+      opening: isBoy ? theme.openingBgBoy : isGirl ? theme.openingBgGirl : theme.openingBgMixed,
+      glow: isBoy ? theme.glowBoy : isGirl ? theme.glowGirl : theme.glowMixed,
+    }),
+    [isBoy, isGirl, theme]
+  );
 
-  // Memoize balloon positions (using intensity.balloonCount as seed for variation)
-  const balloonPositions = useMemo(() => {
-    return generateBalloonPositions({
-      count: intensity.balloonCount,
-      colorCount: colors.length,
-      seed: intensity.balloonCount * 7, // Different seed per intensity
-    });
-  }, [intensity.balloonCount, colors.length]);
+  const balloonPositions = useMemo(
+    () =>
+      generateBalloonPositions({
+        count: intensity.balloonCount,
+        colorCount: colors.length,
+        seed: intensity.balloonCount * 7,
+      }),
+    [intensity.balloonCount, colors.length]
+  );
 
-  // Memoize particle positions
-  const particlePositions = useMemo(() => {
-    return generateParticlePositions(intensity.ambientParticles);
-  }, [intensity.ambientParticles]);
+  const particlePositions = useMemo(
+    () => generateParticlePositions(intensity.ambientParticles),
+    [intensity.ambientParticles]
+  );
 
-  // Memoize display values
-  const displayValues = useMemo(() => ({
-    emoji: isBoy
-      ? (preferences?.boyEmoji || DEFAULT_PREFERENCES.boyEmoji)
-      : (preferences?.girlEmoji || DEFAULT_PREFERENCES.girlEmoji),
-    customMessage: preferences?.customMessage || 'Congratulations!',
-    babyCount: preferences?.babyCount || 1,
-    genderText: isBoy ? 'BOY' : 'GIRL',
-    genderTextPlural: isBoy ? 'BOYS' : 'GIRLS',
-    // 💙/💗 rather than 🩵/🩷: the light heart emojis are Unicode 15 and
-    // render as tofu boxes on iOS 15 and older Android
-    celebrationEmojis: isBoy
-      ? ['💙', '💙', '💙']
-      : ['💗', '💗', '💗'],
-  }), [isBoy, preferences?.boyEmoji, preferences?.girlEmoji, preferences?.customMessage, preferences?.babyCount]);
+  const displayValues = useMemo(() => {
+    const boyEmoji = preferences?.boyEmoji || DEFAULT_PREFERENCES.boyEmoji;
+    const girlEmoji = preferences?.girlEmoji || DEFAULT_PREFERENCES.girlEmoji;
+    const emojis = genderList.map(g => (g === 'boy' ? boyEmoji : girlEmoji));
+
+    return {
+      emoji: emojis[0],
+      emojis,
+      genderList,
+      outcome,
+      eyebrow: summary.eyebrow,
+      headline: summary.headline,
+      shortLabel: summary.shortLabel,
+      customMessage: preferences?.customMessage || 'Congratulations!',
+      eventTitle: preferences?.eventTitle || '',
+      babyCount: genderList.length,
+      genderText: isBoy ? 'BOY' : 'GIRL',
+      genderTextPlural: isBoy ? 'BOYS' : 'GIRLS',
+      celebrationEmojis: isBoy
+        ? ['💙', '💙', '💙']
+        : isGirl
+          ? ['💗', '💗', '💗']
+          : ['💙', '💜', '💗'],
+    };
+  }, [
+    genderList,
+    outcome,
+    summary,
+    isBoy,
+    isGirl,
+    preferences?.boyEmoji,
+    preferences?.girlEmoji,
+    preferences?.customMessage,
+    preferences?.eventTitle,
+  ]);
 
   return {
     isBoy,
+    isGirl,
+    isMixed,
+    outcome,
+    genderList,
+    revealStyle: preferences?.revealStyle || 'balloons',
     theme,
     intensity,
     colors,

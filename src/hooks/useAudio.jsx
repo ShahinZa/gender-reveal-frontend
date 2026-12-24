@@ -1,5 +1,17 @@
 import { useRef, useCallback, useEffect, useState } from 'react';
 
+export const DEFAULT_COUNTDOWN_TRACKS = {
+  3: '/drumroll-3s.mp3',
+  5: '/drumroll.mp3',
+  10: '/drumroll-10s.mp3',
+};
+
+export const getDefaultCountdownAudioUrl = duration =>
+  DEFAULT_COUNTDOWN_TRACKS[duration] || '/drumroll.mp3';
+
+const isBuiltInCountdown = src =>
+  Object.values(DEFAULT_COUNTDOWN_TRACKS).includes(src);
+
 // Keep media elements per page. Sharing preload flags across pages skipped
 // loading audio into the new page's elements, especially after a preview.
 export default function useAudio() {
@@ -16,9 +28,16 @@ export default function useAudio() {
     if (!audio) {
       audio = new Audio();
       audio.preload = 'auto';
-      audio.volume = 0.8;
+      audio.volume = 0.85;
       elements.current[type] = audio;
-      audio.addEventListener('canplay', () => elements.current[type] === audio && setStatus(prev => ({ ...prev, [type]: audio.dataset.fallback === 'true' ? 'fallback' : 'ready' })));
+      audio.addEventListener('canplay', () => {
+        if (elements.current[type] === audio) {
+          setStatus(prev => ({
+            ...prev,
+            [type]: audio.dataset.fallback === 'true' ? 'fallback' : 'ready',
+          }));
+        }
+      });
       audio.addEventListener('error', () => {
         if (elements.current[type] !== audio) return;
         const fallback = type === 'countdown' ? '/drumroll.mp3' : '/celebration.mp3';
@@ -26,8 +45,12 @@ export default function useAudio() {
           audio.dataset.fallback = 'true';
           audio.src = fallback;
           audio.load();
-          if (audio.dataset.playing === 'true') audio.play().catch(() => setStatus(prev => ({ ...prev, [type]: 'error' })));
-        } else setStatus(prev => ({ ...prev, [type]: 'error' }));
+          if (audio.dataset.playing === 'true') {
+            audio.play().catch(() => setStatus(prev => ({ ...prev, [type]: 'error' })));
+          }
+        } else {
+          setStatus(prev => ({ ...prev, [type]: 'error' }));
+        }
       });
     }
     if (audio.dataset.source !== src) {
@@ -50,71 +73,147 @@ export default function useAudio() {
       unlocked.current = true;
       setUnlocked(true);
       return true;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   }, []);
 
   // Prime the actual elements on a gesture, before any request or timer.
-  const primeAudioPlayback = useCallback((countdownUrl, celebrationUrl) => {
-    for (const [type, url] of [['countdown', countdownUrl], ['celebration', celebrationUrl]]) {
-      const audio = ensure(type, url);
-      if (audio.dataset.primed === 'true' || audio.dataset.playing === 'true') continue;
-      audio.muted = true;
-      audio.play().then(() => {
-        // A slow play promise must not pause the real countdown that started
-        // while priming was pending.
-        if (audio.dataset.playing !== 'true') { audio.pause(); audio.currentTime = 0; }
-        audio.muted = false;
-        audio.dataset.primed = 'true';
-      }).catch(() => { audio.muted = false; });
-    }
-  }, [ensure]);
+  const primeAudioPlayback = useCallback(
+    (countdownUrl, celebrationUrl) => {
+      for (const [type, url] of [
+        ['countdown', countdownUrl],
+        ['celebration', celebrationUrl],
+      ]) {
+        const audio = ensure(type, url);
+        if (audio.dataset.primed === 'true' || audio.dataset.playing === 'true') continue;
+        audio.muted = true;
+        audio
+          .play()
+          .then(() => {
+            if (audio.dataset.playing !== 'true') {
+              audio.pause();
+              audio.currentTime = 0;
+            }
+            audio.muted = false;
+            audio.dataset.primed = 'true';
+          })
+          .catch(() => {
+            audio.muted = false;
+          });
+      }
+    },
+    [ensure]
+  );
 
-  const play = useCallback((type, url, duration) => {
-    const audio = ensure(type, url);
-    audio.dataset.playing = 'true';
-    audio.muted = false;
-    audio.currentTime = 0;
-    if (type === 'countdown') {
-      // Fit the built-in drumroll to 3/5/10 seconds. Custom songs retain their
-      // speed and loop until the countdown ends.
-      const adjustRate = () => {
-        audio.playbackRate = audio.dataset.source === '/drumroll.mp3' && duration && Number.isFinite(audio.duration) ? Math.min(4, Math.max(0.25, audio.duration / duration)) : 1;
-      };
-      adjustRate();
-      audio.addEventListener('loadedmetadata', adjustRate, { once: true });
-      audio.loop = true;
-    }
-    if (!unlocked.current) return;
-    audio.play().catch(() => setStatus(prev => ({ ...prev, [type]: 'error' })));
-    if (duration) {
-      const timer = setTimeout(() => { audio.pause(); audio.dataset.playing = 'false'; timers.current.delete(timer); }, duration * 1000 + 100);
-      timers.current.add(timer);
-    }
-  }, [ensure]);
-  const playDrumroll = useCallback((url, duration) => {
-    for (const timer of timers.current) clearTimeout(timer);
-    timers.current.clear();
-    play('countdown', url, duration);
-  }, [play]);
-  const playCelebration = useCallback(url => {
-    if (elements.current.countdown) { elements.current.countdown.pause(); elements.current.countdown.dataset.playing = 'false'; }
-    play('celebration', url);
-  }, [play]);
+  const play = useCallback(
+    (type, url, duration, fullDuration) => {
+      const audio = ensure(type, url);
+      audio.dataset.playing = 'true';
+      audio.muted = false;
+      audio.playbackRate = 1;
+
+      if (type === 'countdown') {
+        const builtIn = isBuiltInCountdown(audio.dataset.source);
+        audio.loop = !builtIn;
+        const seekOffset =
+          builtIn && fullDuration && duration && fullDuration > duration
+            ? Math.max(0, fullDuration - duration)
+            : 0;
+        try {
+          audio.currentTime = seekOffset;
+        } catch {
+          // Ignore seek before metadata is loaded (WebKit)
+        }
+      } else {
+        try {
+          audio.currentTime = 0;
+        } catch {
+          // Ignore seek before metadata is loaded (WebKit)
+        }
+      }
+
+      if (!unlocked.current) return;
+      audio.play().catch(() => setStatus(prev => ({ ...prev, [type]: 'error' })));
+
+      if (duration) {
+        const timer = setTimeout(() => {
+          audio.pause();
+          audio.dataset.playing = 'false';
+          timers.current.delete(timer);
+        }, duration * 1000 + 140);
+        timers.current.add(timer);
+      }
+    },
+    [ensure]
+  );
+
+  const playDrumroll = useCallback(
+    (url, duration, fullDuration) => {
+      for (const timer of timers.current) clearTimeout(timer);
+      timers.current.clear();
+      play('countdown', url, duration, fullDuration);
+    },
+    [play]
+  );
+
+  const playCelebration = useCallback(
+    url => {
+      if (elements.current.countdown) {
+        elements.current.countdown.pause();
+        elements.current.countdown.dataset.playing = 'false';
+      }
+      play('celebration', url);
+    },
+    [play]
+  );
+
   const stopAudio = useCallback(() => {
     for (const timer of timers.current) clearTimeout(timer);
     timers.current.clear();
-    for (const audio of Object.values(elements.current)) { audio.dataset.playing = 'false'; audio.pause(); audio.currentTime = 0; }
+    for (const audio of Object.values(elements.current)) {
+      audio.dataset.playing = 'false';
+      audio.pause();
+      audio.currentTime = 0;
+    }
   }, []);
-  useEffect(() => () => {
-    stopAudio();
-    for (const audio of Object.values(elements.current)) { audio.removeAttribute('src'); audio.load(); }
-    elements.current = {};
-    context.current?.close().catch(() => {});
-    context.current = null;
-  }, [stopAudio]);
+
+  useEffect(
+    () => () => {
+      stopAudio();
+      for (const audio of Object.values(elements.current)) {
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      elements.current = {};
+      context.current?.close().catch(() => {});
+      context.current = null;
+    },
+    [stopAudio]
+  );
+
   const preloadDrumroll = useCallback(url => ensure('countdown', url), [ensure]);
   const preloadCelebration = useCallback(url => ensure('celebration', url), [ensure]);
   const values = Object.values(status);
-  const audioStatus = values.includes('error') ? 'error' : values.includes('loading') ? 'loading' : values.includes('fallback') ? 'fallback' : values.every(value => value === 'idle') ? 'idle' : 'ready';
-  return { unlockAudio, isAudioUnlocked, primeAudioPlayback, preloadDrumroll, preloadCelebration, playDrumroll, playCelebration, stopAudio, audioStatus };
+  const audioStatus = values.includes('error')
+    ? 'error'
+    : values.includes('loading')
+      ? 'loading'
+      : values.includes('fallback')
+        ? 'fallback'
+        : values.every(value => value === 'idle')
+          ? 'idle'
+          : 'ready';
+
+  return {
+    unlockAudio,
+    isAudioUnlocked,
+    primeAudioPlayback,
+    preloadDrumroll,
+    preloadCelebration,
+    playDrumroll,
+    playCelebration,
+    stopAudio,
+    audioStatus,
+  };
 }

@@ -1,35 +1,73 @@
 import React, { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
-import { THEME_COLORS, INTENSITY_SETTINGS, COUNTDOWN_OPTIONS, BABY_COUNT_OPTIONS, EMOJI_OPTIONS, SKIN_TONES, applySkintone, DEFAULT_PREFERENCES } from '../constants/revealThemes';
+import {
+  THEME_COLORS,
+  REVEAL_STYLES,
+  INTENSITY_SETTINGS,
+  COUNTDOWN_OPTIONS,
+  BABY_COUNT_OPTIONS,
+  EMOJI_OPTIONS,
+  SKIN_TONES,
+  applySkintone,
+  DEFAULT_PREFERENCES,
+} from '../constants/revealThemes';
+import { getPresetScheduleIso } from '../utils/calendarUtils';
+import { getDefaultCountdownAudioUrl } from '../hooks/useAudio';
 import { authService } from '../api';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
-// Icon per animation intensity: phone (low), sparkles (medium), bolt (high)
 const INTENSITY_ICONS = {
   low: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />,
   medium: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />,
   high: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />,
 };
 
-/**
- * RevealSettings Component
- * Single Responsibility: Manage user preferences for the reveal experience
- *
- * @param {Object} props
- * @param {boolean} props.isGenderSet - Whether the gender has been set
- * @param {string} props.revealCode - The reveal code for preview URLs
- * @param {function} props.onStateChange - Current selection and save state for the dashboard
- */
-const RevealSettings = forwardRef(function RevealSettings({ isGenderSet = false, revealCode, onStateChange }, ref) {
+const RevealSettings = forwardRef(function RevealSettings(
+  { isGenderSet = false, canEditBabyCount = false, defaultModeOnNew = null, revealCode, onStateChange },
+  ref
+) {
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
   const [isExpanded, setIsExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState(null); // 'saved' | 'error' | null
+  const [saveStatus, setSaveStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [audioUploading, setAudioUploading] = useState({ countdown: false, celebration: false });
   const [audioError, setAudioError] = useState({ countdown: null, celebration: null });
+  const [auditioning, setAuditioning] = useState(false);
+  const auditionAudioRef = useRef(null);
   const countdownInputRef = useRef(null);
   const celebrationInputRef = useRef(null);
+
+  useEffect(() => () => {
+    if (auditionAudioRef.current) {
+      auditionAudioRef.current.pause();
+      auditionAudioRef.current = null;
+    }
+  }, []);
+
+  const toggleAuditionCountdown = () => {
+    if (auditionAudioRef.current) {
+      auditionAudioRef.current.pause();
+      auditionAudioRef.current = null;
+      setAuditioning(false);
+      return;
+    }
+    const src = getDefaultCountdownAudioUrl(preferences.countdownDuration);
+    const audio = new Audio(src);
+    audio.volume = 0.85;
+    auditionAudioRef.current = audio;
+    setAuditioning(true);
+    audio.addEventListener('ended', () => {
+      if (auditionAudioRef.current === audio) {
+        auditionAudioRef.current = null;
+        setAuditioning(false);
+      }
+    });
+    audio.play().catch(() => {
+      auditionAudioRef.current = null;
+      setAuditioning(false);
+    });
+  };
 
   const prefsRef = useRef(preferences);
   prefsRef.current = preferences;
@@ -42,45 +80,107 @@ const RevealSettings = forwardRef(function RevealSettings({ isGenderSet = false,
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
 
-  // Publish the current local selection immediately. A slower save response
-  // must not replace a newer choice shown in the dashboard.
   useEffect(() => {
-    onChangeRef.current?.({ syncedReveal: preferences.syncedReveal, loading, loadError, saveStatus, saveError });
-  }, [preferences.syncedReveal, loading, loadError, saveStatus, saveError]);
-
-  const fetchPreferences = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const data = await authService.getPreferences();
-      const next = { ...DEFAULT_PREFERENCES, ...data.preferences };
-      prefsRef.current = next;
-      setPreferences(next);
-    } catch (err) { setLoadError(err.message); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { fetchPreferences(); }, [fetchPreferences]);
+    onChangeRef.current?.({
+      syncedReveal: preferences.syncedReveal,
+      revealMode: preferences.revealMode || (preferences.syncedReveal ? 'synced' : 'individual'),
+      scheduledAt: preferences.scheduledAt || null,
+      eventTitle: preferences.eventTitle || '',
+      votingEnabled: preferences.votingEnabled !== undefined ? preferences.votingEnabled : true,
+      babyCount: preferences.babyCount || 1,
+      revealStyle: preferences.revealStyle || 'balloons',
+      loading,
+      loadError,
+      saveStatus,
+      saveError,
+    });
+  }, [
+    preferences.syncedReveal,
+    preferences.revealMode,
+    preferences.scheduledAt,
+    preferences.eventTitle,
+    preferences.votingEnabled,
+    preferences.babyCount,
+    preferences.revealStyle,
+    loading,
+    loadError,
+    saveStatus,
+    saveError,
+  ]);
 
   const savePreferences = useCallback(newPrefs => {
     const currentRevision = revision.current;
     setSaving(true);
     setSaveStatus('pending');
     setSaveError('');
-    // Never send audio data back as preferences. Serialize saves so an older
-    // response cannot overwrite a newer selection on the server.
     const { customAudio, ...settings } = newPrefs;
-    saveQueue.current = saveQueue.current.catch(() => false).then(async () => {
-      try {
-        await authService.updatePreferences(settings);
-        if (currentRevision === revision.current) setSaveStatus('saved');
-        return true;
-      } catch (err) {
-        if (currentRevision === revision.current) { setSaveStatus('error'); setSaveError(err.message); }
-        return false;
-      } finally { if (currentRevision === revision.current) setSaving(false); }
-    });
+    saveQueue.current = saveQueue.current
+      .catch(() => false)
+      .then(async () => {
+        try {
+          await authService.updatePreferences(settings);
+          if (currentRevision === revision.current) setSaveStatus('saved');
+          return true;
+        } catch (err) {
+          if (currentRevision === revision.current) {
+            setSaveStatus('error');
+            setSaveError(err.message);
+          }
+          return false;
+        } finally {
+          if (currentRevision === revision.current) setSaving(false);
+        }
+      });
     return saveQueue.current;
   }, []);
+
+  const userPickedMode = useRef(false);
+  const fetchPreferences = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const data = await authService.getPreferences();
+      const fetched = data.preferences || {};
+      let resolvedMode = fetched.revealMode || (fetched.syncedReveal ? 'synced' : 'individual');
+      let scheduledAt = fetched.scheduledAt || null;
+      let shouldPersistDefault = false;
+
+      if (
+        !userPickedMode.current &&
+        defaultModeOnNew === 'scheduled' &&
+        resolvedMode === 'individual' &&
+        !scheduledAt &&
+        !isGenderSet
+      ) {
+        resolvedMode = 'scheduled';
+        scheduledAt = getPresetScheduleIso('tomorrow');
+        shouldPersistDefault = true;
+      }
+
+      const next = {
+        ...DEFAULT_PREFERENCES,
+        ...fetched,
+        revealMode: resolvedMode,
+        syncedReveal: resolvedMode === 'synced',
+        scheduledAt,
+      };
+      prefsRef.current = next;
+      setPreferences(next);
+      if (shouldPersistDefault) {
+        revision.current += 1;
+        savePreferences(next);
+      }
+    } catch (err) {
+      setLoadError(err.message);
+    } finally {
+      setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultModeOnNew, savePreferences]);
+
+  useEffect(() => {
+    fetchPreferences();
+  }, [fetchPreferences]);
 
   const flush = useCallback(() => {
     clearTimeout(saveTimer.current);
@@ -93,84 +193,123 @@ const RevealSettings = forwardRef(function RevealSettings({ isGenderSet = false,
     return saveQueue.current;
   }, [savePreferences]);
 
-  const updatePreferences = useCallback(next => {
-    prefsRef.current = next;
-    setPreferences(next);
-    pending.current = next;
-    revision.current += 1;
-    setSaveStatus('pending');
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(flush, 350);
-  }, [flush]);
+  const updatePreferences = useCallback(
+    next => {
+      prefsRef.current = next;
+      setPreferences(next);
+      pending.current = next;
+      revision.current += 1;
+      setSaveStatus('pending');
+      clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(flush, 350);
+    },
+    [flush]
+  );
 
-  const handleChange = useCallback((key, value) => {
-    if (loadError || loading) return false;
-    updatePreferences({ ...prefsRef.current, [key]: value });
-    return true;
-  }, [updatePreferences, loadError, loading]);
+  const handleChange = useCallback(
+    (key, value) => {
+      if (loadError || loading) return false;
+      updatePreferences({ ...prefsRef.current, [key]: value });
+      return true;
+    },
+    [updatePreferences, loadError, loading]
+  );
+
+  const handleRevealModeChange = useCallback(
+    mode => {
+      if (loadError || loading) return false;
+      userPickedMode.current = true;
+      const prev = prefsRef.current;
+      const next = {
+        ...prev,
+        revealMode: mode,
+        syncedReveal: mode === 'synced',
+        scheduledAt: mode === 'scheduled' && !prev.scheduledAt ? getPresetScheduleIso('tomorrow') : prev.scheduledAt,
+      };
+      updatePreferences(next);
+      return true;
+    },
+    [updatePreferences, loadError, loading]
+  );
 
   useEffect(() => {
     const beforeUnload = event => {
-      if (saveTimer.current || pending.current) { event.preventDefault(); event.returnValue = ''; }
+      if (saveTimer.current || pending.current) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
     };
     window.addEventListener('beforeunload', beforeUnload);
-    return () => { window.removeEventListener('beforeunload', beforeUnload); flush(); };
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      flush();
+    };
   }, [flush]);
 
-  useImperativeHandle(ref, () => ({
-    setSyncedReveal: value => handleChange('syncedReveal', value),
-    retrySave: () => savePreferences(prefsRef.current),
-    reload: fetchPreferences,
-    flush,
-  }), [handleChange, savePreferences, fetchPreferences, flush]);
+  useImperativeHandle(
+    ref,
+    () => ({
+      setSyncedReveal: value => handleRevealModeChange(value ? 'synced' : 'individual'),
+      setRevealMode: handleRevealModeChange,
+      setScheduledAt: iso => handleChange('scheduledAt', iso),
+      setEventTitle: title => handleChange('eventTitle', title),
+      setVotingEnabled: enabled => handleChange('votingEnabled', enabled),
+      setBabyCount: count => handleChange('babyCount', count),
+      retrySave: () => savePreferences(prefsRef.current),
+      reload: fetchPreferences,
+      flush,
+    }),
+    [handleRevealModeChange, handleChange, savePreferences, fetchPreferences, flush]
+  );
 
-  const openPreview = useCallback(async gender => {
-    if (!revealCode) return;
-    // Open on the gesture, then wait for the current settings to be saved.
-    const tab = window.open('about:blank', '_blank');
-    if (!tab) { setSaveError('Allow pop-ups to open your preview.'); return; }
-    tab.opener = null;
-    if (await flush()) tab.location.href = `/reveal/${revealCode}?preview=true&gender=${gender}`;
-    else tab.close();
-  }, [revealCode, flush]);
+  const openPreview = useCallback(
+    async gender => {
+      if (!revealCode) return;
+      const tab = window.open('about:blank', '_blank');
+      if (!tab) {
+        setSaveError('Allow pop-ups to open your preview.');
+        return;
+      }
+      tab.opener = null;
+      if (await flush()) tab.location.href = `/reveal/${revealCode}?preview=true&gender=${gender}`;
+      else tab.close();
+    },
+    [revealCode, flush]
+  );
 
-  const handleSkinToneChange = useCallback(skinTone => {
-    const prev = prefsRef.current;
-    const next = { ...prev, skinTone };
-    for (const kind of ['boy', 'girl']) {
-      const base = prev[`${kind}Emoji`].replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
-      next[`${kind}Emoji`] = EMOJI_OPTIONS[kind].find(item => item.base === base)?.supportsSkinTone ? applySkintone(base, skinTone) : base;
-    }
-    updatePreferences(next);
-  }, [updatePreferences]);
+  const handleSkinToneChange = useCallback(
+    skinTone => {
+      const prev = prefsRef.current;
+      const next = { ...prev, skinTone };
+      for (const kind of ['boy', 'girl']) {
+        const base = prev[`${kind}Emoji`].replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
+        next[`${kind}Emoji`] = EMOJI_OPTIONS[kind].find(item => item.base === base)?.supportsSkinTone
+          ? applySkintone(base, skinTone)
+          : base;
+      }
+      updatePreferences(next);
+    },
+    [updatePreferences]
+  );
 
-  // Handle audio file upload
   const handleAudioUpload = useCallback(async (type, file) => {
     setAudioError(prev => ({ ...prev, [type]: null }));
-
-    // Validate file type
     if (file.type !== 'audio/mpeg' && !file.name.toLowerCase().endsWith('.mp3')) {
       setAudioError(prev => ({ ...prev, [type]: 'Only MP3 files are allowed' }));
       return;
     }
-
-    // Validate file size
     if (file.size > MAX_FILE_SIZE) {
       setAudioError(prev => ({ ...prev, [type]: 'File must be less than 5MB' }));
       return;
     }
-
     setAudioUploading(prev => ({ ...prev, [type]: true }));
 
     try {
-      // Convert to base64
       const reader = new FileReader();
       reader.onload = async () => {
         try {
           const base64Data = String(reader.result).replace(/^data:[^;]*;base64,/, 'data:audio/mpeg;base64,');
           await authService.uploadAudio(type, base64Data, file.name);
-
-          // Update local preferences state - include data for demo preview
           setPreferences(prev => ({
             ...prev,
             customAudio: {
@@ -181,7 +320,6 @@ const RevealSettings = forwardRef(function RevealSettings({ isGenderSet = false,
           setSaveStatus('saved');
           setTimeout(() => setSaveStatus(null), 2000);
         } catch (err) {
-          console.error('Failed to upload audio:', err);
           setAudioError(prev => ({ ...prev, [type]: err.message || 'Upload failed' }));
         } finally {
           setAudioUploading(prev => ({ ...prev, [type]: false }));
@@ -192,18 +330,15 @@ const RevealSettings = forwardRef(function RevealSettings({ isGenderSet = false,
         setAudioUploading(prev => ({ ...prev, [type]: false }));
       };
       reader.readAsDataURL(file);
-    } catch (err) {
-      console.error('Failed to process audio:', err);
+    } catch {
       setAudioError(prev => ({ ...prev, [type]: 'Failed to process file' }));
       setAudioUploading(prev => ({ ...prev, [type]: false }));
     }
   }, []);
 
-  // Handle audio delete
-  const handleAudioDelete = useCallback(async (type) => {
+  const handleAudioDelete = useCallback(async type => {
     setAudioUploading(prev => ({ ...prev, [type]: true }));
     setAudioError(prev => ({ ...prev, [type]: null }));
-
     try {
       await authService.deleteAudio(type);
       setPreferences(prev => ({
@@ -216,74 +351,83 @@ const RevealSettings = forwardRef(function RevealSettings({ isGenderSet = false,
       setSaveStatus('saved');
       setTimeout(() => setSaveStatus(null), 2000);
     } catch (err) {
-      console.error('Failed to delete audio:', err);
       setAudioError(prev => ({ ...prev, [type]: err.message || 'Delete failed' }));
     } finally {
       setAudioUploading(prev => ({ ...prev, [type]: false }));
     }
   }, []);
 
-  // Format file size
-  const formatFileSize = (bytes) => {
+  const formatFileSize = bytes => {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
-  // Truncate long file names
-  const truncateFileName = (name, maxLength = 20) => {
+  const truncateFileName = (name, maxLength = 22) => {
     if (!name || name.length <= maxLength) return name;
     const ext = name.split('.').pop();
     const nameWithoutExt = name.slice(0, name.lastIndexOf('.'));
-    const truncatedName = nameWithoutExt.slice(0, maxLength - ext.length - 4) + '...';
-    return `${truncatedName}.${ext}`;
+    return `${nameWithoutExt.slice(0, maxLength - ext.length - 4)}...${ext}`;
   };
 
-  if (loadError) return <div role="alert" className="rounded-2xl border border-amber-400/25 p-5 text-sm"><p className="text-white/80 mb-3">Your saved settings couldn’t load. {loadError}</p><button onClick={fetchPreferences} className="text-purple-300 underline min-h-11">Try loading settings again</button></div>;
-
-  if (loading) {
+  if (loadError) {
     return (
-      <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-6 border border-white/10">
-        <div className="flex items-center justify-center py-8">
-          <div className="w-6 h-6 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-        </div>
+      <div role="alert" className="studio-card p-5 border-amber-200 bg-amber-50 text-sm text-amber-900">
+        <p className="mb-2">Your saved settings couldn’t load. {loadError}</p>
+        <button onClick={fetchPreferences} className="text-indigo-700 font-semibold underline min-h-10">
+          Try loading settings again
+        </button>
       </div>
     );
   }
 
+  if (loading) {
+    return (
+      <div className="studio-card p-6 flex items-center justify-center">
+        <div className="w-6 h-6 border-2 border-slate-200 border-t-slate-900 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  const babyCountDisabled = isGenderSet && !canEditBabyCount;
+
   return (
-    <div id="reveal-settings" className="bg-white/5 backdrop-blur-sm rounded-2xl border border-white/10 overflow-hidden">
-      {/* Header - Always visible */}
+    <div id="reveal-settings" className="studio-card overflow-hidden">
       <button
+        type="button"
         onClick={() => setIsExpanded(!isExpanded)}
         aria-expanded={isExpanded}
         aria-controls="reveal-settings-content"
-        className="w-full flex items-center justify-between p-5 hover:bg-white/5 transition-colors"
+        className="w-full flex items-center justify-between p-5 sm:p-6 hover:bg-slate-50/80 transition-colors text-left"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center flex-shrink-0">
-            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
             </svg>
           </div>
-          <div className="text-left min-w-0">
-            <h3 className="text-white font-semibold">Customize The Big Reveal</h3>
-            <p className="text-white/50 text-sm">Choose the theme, countdown, and animations your guests will see.</p>
+          <div className="min-w-0">
+            <h3 className="text-slate-900 font-bold text-base">Customize The Big Reveal</h3>
+            <p className="text-slate-500 text-xs sm:text-sm">
+              Animation style, theme, twins/triplets, voting, music, and emojis.
+            </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          {saving && (
-            <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-          )}
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          {saving && <div className="w-4 h-4 border-2 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />}
           {saveStatus === 'saved' && (
-            <span className="text-green-400 text-xs">Saved</span>
+            <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full text-xs font-semibold">
+              Saved
+            </span>
           )}
           {saveStatus === 'error' && (
-            <span className="text-red-400 text-xs">Error</span>
+            <span className="text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full text-xs font-semibold">
+              Error
+            </span>
           )}
           <svg
-            className={`w-5 h-5 text-white/50 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+            className={`w-5 h-5 text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -293,443 +437,418 @@ const RevealSettings = forwardRef(function RevealSettings({ isGenderSet = false,
         </div>
       </button>
 
-      {saveError && <div role="alert" className="px-5 pb-4 text-sm text-red-200">{saveError} <button onClick={() => savePreferences(prefsRef.current)} className="underline min-h-11 ml-2">Retry save</button></div>}
-      {saveStatus === 'pending' && <p role="status" className="px-5 pb-3 text-xs text-white/60">Saving your changes…</p>}
-      {/* Expandable content */}
+      {saveError && (
+        <div role="alert" className="px-6 pb-4 text-sm text-rose-700 bg-rose-50/60 border-t border-rose-100 pt-3">
+          {saveError}{' '}
+          <button onClick={() => savePreferences(prefsRef.current)} className="underline font-semibold ml-2 min-h-10">
+            Retry save
+          </button>
+        </div>
+      )}
+      {saveStatus === 'pending' && (
+        <p role="status" className="px-6 pb-3 text-xs text-slate-500">
+          Saving your changes…
+        </p>
+      )}
+
       {isExpanded && (
-        <div id="reveal-settings-content" className="px-5 pb-5 space-y-6 border-t border-white/10 pt-5">
-          {/* Theme Selection */}
+        <div id="reveal-settings-content" className="px-5 sm:px-6 pb-6 space-y-6 border-t border-slate-100 pt-5">
+          {/* Reveal Animation Style */}
           <div>
-            <label className="block text-white/70 text-sm font-medium mb-3">Color Theme</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {Object.entries(THEME_COLORS).map(([key, theme]) => (
-                <button
-                  key={key}
-                  onClick={() => handleChange('theme', key)}
-                  aria-pressed={preferences.theme === key}
-                  className={`p-3 rounded-xl border-2 transition-all ${
-                    preferences.theme === key
-                      ? 'border-white/50 bg-white/10'
-                      : 'border-white/10 hover:border-white/30'
-                  }`}
-                >
-                  <div className="flex gap-1 mb-2 justify-center">
-                    {theme.boy.slice(0, 2).map((color, i) => (
-                      <div
-                        key={`boy-${i}`}
-                        className="w-4 h-4 rounded-full"
-                        style={{ backgroundColor: color }}
-                      />
-                    ))}
-                    {theme.girl.slice(0, 2).map((color, i) => (
-                      <div
-                        key={`girl-${i}`}
-                        className="w-4 h-4 rounded-full"
-                        style={{ backgroundColor: color }}
-                      />
-                    ))}
-                  </div>
-                  <span className="text-white/80 text-xs">{theme.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Countdown Duration */}
-          <div>
-            <label className="block text-white/70 text-sm font-medium mb-3">Countdown Duration</label>
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              {COUNTDOWN_OPTIONS.map(option => (
-                <button
-                  key={option.value}
-                  onClick={() => handleChange('countdownDuration', option.value)}
-                  aria-pressed={preferences.countdownDuration === option.value}
-                  className={`py-3 px-2 sm:px-4 rounded-xl border-2 transition-all ${
-                    preferences.countdownDuration === option.value
-                      ? 'border-white/50 bg-white/10 text-white'
-                      : 'border-white/10 text-white/60 hover:border-white/30'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <p className="text-white/50 text-xs mt-2">The built-in drumroll follows your countdown. You can also upload your own music.</p>
-          </div>
-
-          {/* Animation Intensity */}
-          <div>
-            <label className="block text-white/70 text-sm font-medium mb-3">Animation Intensity</label>
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              {Object.entries(INTENSITY_SETTINGS).map(([key, setting]) => (
-                <button
-                  key={key}
-                  onClick={() => handleChange('animationIntensity', key)}
-                  aria-pressed={preferences.animationIntensity === key}
-                  className={`py-3 px-2 sm:px-4 rounded-xl border-2 transition-all ${
-                    preferences.animationIntensity === key
-                      ? 'border-white/50 bg-white/10'
-                      : 'border-white/10 hover:border-white/30'
-                  }`}
-                >
-                  <svg
-                    className={`w-5 h-5 mx-auto mb-1.5 ${preferences.animationIntensity === key ? 'text-white' : 'text-white/45'}`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
+            <label className="block text-slate-800 text-sm font-semibold mb-2.5">Reveal Animation Style</label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {REVEAL_STYLES.map(style => {
+                const active = (preferences.revealStyle || 'balloons') === style.id;
+                return (
+                  <button
+                    key={style.id}
+                    type="button"
+                    onClick={() => handleChange('revealStyle', style.id)}
+                    aria-pressed={active}
+                    className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-50/70 shadow-studio-sm'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
                   >
-                    {INTENSITY_ICONS[key]}
-                  </svg>
-                  <div className="text-white/80 text-sm font-medium">{setting.label}</div>
-                  <div className="text-white/40 text-xs mt-1">{setting.description}</div>
-                </button>
-              ))}
+                    <span className="block text-2xl mb-1.5" aria-hidden="true">{style.emoji}</span>
+                    <span className="block text-slate-900 font-semibold text-xs sm:text-sm">{style.label}</span>
+                    <span className="block text-slate-500 text-[11px] leading-snug mt-0.5">{style.description}</span>
+                  </button>
+                );
+              })}
             </div>
-            <p className="text-white/40 text-xs mt-2.5 flex items-start gap-1.5">
-              <svg className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-              </svg>
-              <span>Guests on slower phones automatically get a lighter version, so the moment stays smooth for everyone.</span>
+          </div>
+
+          {/* Color Theme */}
+          <div>
+            <label className="block text-slate-800 text-sm font-semibold mb-2.5">Color Theme</label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {Object.entries(THEME_COLORS).map(([key, theme]) => {
+                const active = preferences.theme === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleChange('theme', key)}
+                    aria-pressed={active}
+                    className={`p-3 rounded-2xl border-2 transition-all ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-50/70'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex gap-1 mb-2 justify-center">
+                      {theme.boy.slice(0, 2).map((color, i) => (
+                        <div key={`boy-${i}`} className="w-4 h-4 rounded-full" style={{ backgroundColor: color }} />
+                      ))}
+                      {theme.girl.slice(0, 2).map((color, i) => (
+                        <div key={`girl-${i}`} className="w-4 h-4 rounded-full" style={{ backgroundColor: color }} />
+                      ))}
+                    </div>
+                    <span className="text-slate-800 font-medium text-xs">{theme.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Number of Babies (Single / Twins / Triplets) */}
+          <div>
+            <div className="flex items-center justify-between mb-2.5">
+              <label className="text-slate-800 text-sm font-semibold">How many babies?</label>
+              {babyCountDisabled && (
+                <span className="text-[11px] text-slate-500">Locked once Secret Keeper submits</span>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {BABY_COUNT_OPTIONS.map(opt => {
+                const active = (preferences.babyCount || 1) === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={babyCountDisabled}
+                    onClick={() => handleChange('babyCount', opt.value)}
+                    aria-pressed={active}
+                    className={`py-3 px-3 rounded-2xl border-2 text-center transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-50/70 text-indigo-950 font-semibold'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    <span className="block text-xl mb-1" aria-hidden="true">{opt.icon}</span>
+                    <span className="text-xs sm:text-sm">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-slate-500 text-xs mt-1.5">
+              Twins and triplets support mixed Boy &amp; Girl combinations too.
             </p>
           </div>
 
-          {/* Sound Toggle */}
+          {/* Guest Voting Toggle */}
           <div>
-            <label className="block text-white/70 text-sm font-medium mb-3">Sound Effects</label>
+            <label className="block text-slate-800 text-sm font-semibold mb-2.5">Guest Voting Poll</label>
             <button
-              onClick={() => handleChange('soundEnabled', !preferences.soundEnabled)}
-              role="switch" aria-label="Sound effects" aria-checked={preferences.soundEnabled}
-              className={`w-full flex items-center justify-between py-3 px-4 rounded-xl border-2 transition-all ${
-                preferences.soundEnabled
-                  ? 'border-green-500/50 bg-green-500/10'
-                  : 'border-white/10 bg-white/5'
+              type="button"
+              onClick={() => handleChange('votingEnabled', !preferences.votingEnabled)}
+              role="switch"
+              aria-label="Guest prediction voting"
+              aria-checked={preferences.votingEnabled}
+              className={`w-full flex items-center justify-between py-3 px-4 rounded-2xl border-2 transition-all ${
+                preferences.votingEnabled
+                  ? 'border-indigo-500/60 bg-indigo-50/60'
+                  : 'border-slate-200 bg-slate-50'
               }`}
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <svg
-                  className={`w-5 h-5 flex-shrink-0 ${preferences.soundEnabled ? 'text-green-400' : 'text-white/40'}`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  {preferences.soundEnabled ? (
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-                  ) : (
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
-                  )}
-                </svg>
-                <span className={`text-left ${preferences.soundEnabled ? 'text-white' : 'text-white/60'}`}>
-                  {preferences.soundEnabled ? 'Drumroll & celebration sounds enabled' : 'Sound effects disabled'}
-                </span>
-              </div>
+              <span className="text-left text-sm text-slate-800 font-medium">
+                {preferences.votingEnabled
+                  ? 'Team Boy vs. Team Girl live voting enabled'
+                  : 'Guest voting disabled'}
+              </span>
               <div
-                className={`w-12 h-6 rounded-full transition-colors relative flex-shrink-0 ${
-                  preferences.soundEnabled ? 'bg-green-500' : 'bg-white/20'
+                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                  preferences.votingEnabled ? 'bg-indigo-600' : 'bg-slate-300'
                 }`}
               >
                 <div
-                  className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                    preferences.soundEnabled ? 'translate-x-7' : 'translate-x-1'
+                  className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
+                    preferences.votingEnabled ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </div>
             </button>
           </div>
 
-          {/* Custom Audio Uploads */}
-          {preferences.soundEnabled && (
-            <div id="custom-audio-section">
-              <label className="block text-white/70 text-sm font-medium mb-3">
-                Custom Audio <span className="text-white/40">(optional, MP3 only, max 5MB)</span>
-              </label>
-              <div className="space-y-3">
-                {/* Countdown Audio */}
-                <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <svg className="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      <span className="text-white/80 text-sm">Countdown Sound</span>
-                    </div>
-                    {preferences.customAudio?.countdown?.fileName ? (
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-white/50 text-xs truncate max-w-[140px]" title={preferences.customAudio.countdown.fileName}>
-                          {truncateFileName(preferences.customAudio.countdown.fileName)} ({formatFileSize(preferences.customAudio.countdown.size || 0)})
-                        </span>
-                        <button
-                          onClick={() => handleAudioDelete('countdown')}
-                          aria-label="Remove countdown audio"
-                          disabled={audioUploading.countdown}
-                          className="p-1 rounded-lg hover:bg-red-500/20 text-red-400 transition-colors disabled:opacity-50 flex-shrink-0"
-                        >
-                          {audioUploading.countdown ? (
-                            <div className="w-4 h-4 border-2 border-red-400/30 border-t-red-400 rounded-full animate-spin" />
-                          ) : (
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          )}
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-white/30 text-xs">Using default drumroll</span>
-                    )}
-                  </div>
-                  <input
-                    ref={countdownInputRef}
-                    type="file"
-                    accept="audio/mpeg,.mp3"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleAudioUpload('countdown', file);
-                      e.target.value = '';
-                    }}
-                  />
+          {/* Countdown Duration */}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <label className="text-slate-800 text-sm font-semibold">Countdown Duration</label>
+              {preferences.soundEnabled && !preferences.customAudio?.countdown?.fileName && (
+                <button
+                  type="button"
+                  onClick={toggleAuditionCountdown}
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+                >
+                  {auditioning ? '⏹ Stop preview' : `▶ Hear ${preferences.countdownDuration}s track`}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {COUNTDOWN_OPTIONS.map(option => {
+                const active = preferences.countdownDuration === option.value;
+                return (
                   <button
-                    onClick={() => countdownInputRef.current?.click()}
-                    disabled={audioUploading.countdown}
-                    className="w-full py-2 px-3 rounded-lg border border-dashed border-white/20 hover:border-white/40 text-white/60 hover:text-white/80 text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                    key={option.value}
+                    type="button"
+                    onClick={() => handleChange('countdownDuration', option.value)}
+                    aria-pressed={active}
+                    className={`py-2.5 px-3 rounded-xl border-2 text-sm font-medium transition-all ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-50/70 text-indigo-950'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                    }`}
                   >
-                    {audioUploading.countdown ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        Uploading...
-                      </>
-                    ) : (
-                      <>
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                        </svg>
-                        {preferences.customAudio?.countdown?.fileName ? 'Replace' : 'Upload'} Countdown MP3
-                      </>
-                    )}
+                    {option.label}
                   </button>
-                  {audioError.countdown && (
-                    <p className="text-red-400 text-xs mt-2">{audioError.countdown}</p>
-                  )}
-                </div>
+                );
+              })}
+            </div>
+            <p className="text-slate-500 text-xs mt-1.5">
+              Each duration has its own custom-timed musical countdown crescendo.
+            </p>
+          </div>
 
-                {/* Celebration Audio */}
-                <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <svg className="w-4 h-4 text-pink-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
-                      </svg>
-                      <span className="text-white/80 text-sm">Celebration Sound</span>
-                    </div>
-                    {preferences.customAudio?.celebration?.fileName ? (
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-white/50 text-xs truncate max-w-[140px]" title={preferences.customAudio.celebration.fileName}>
-                          {truncateFileName(preferences.customAudio.celebration.fileName)} ({formatFileSize(preferences.customAudio.celebration.size || 0)})
-                        </span>
-                        <button
-                          onClick={() => handleAudioDelete('celebration')}
-                          aria-label="Remove celebration audio"
-                          disabled={audioUploading.celebration}
-                          className="p-1 rounded-lg hover:bg-red-500/20 text-red-400 transition-colors disabled:opacity-50 flex-shrink-0"
-                        >
-                          {audioUploading.celebration ? (
-                            <div className="w-4 h-4 border-2 border-red-400/30 border-t-red-400 rounded-full animate-spin" />
-                          ) : (
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          )}
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-white/30 text-xs">Using default celebration</span>
-                    )}
-                  </div>
-                  <input
-                    ref={celebrationInputRef}
-                    type="file"
-                    accept="audio/mpeg,.mp3"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleAudioUpload('celebration', file);
-                      e.target.value = '';
-                    }}
-                  />
+          {/* Animation Intensity */}
+          <div>
+            <label className="block text-slate-800 text-sm font-semibold mb-2.5">Animation Intensity</label>
+            <div className="grid grid-cols-3 gap-2.5">
+              {Object.entries(INTENSITY_SETTINGS).map(([key, setting]) => {
+                const active = preferences.animationIntensity === key;
+                return (
                   <button
-                    onClick={() => celebrationInputRef.current?.click()}
-                    disabled={audioUploading.celebration}
-                    className="w-full py-2 px-3 rounded-lg border border-dashed border-white/20 hover:border-white/40 text-white/60 hover:text-white/80 text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                    key={key}
+                    type="button"
+                    onClick={() => handleChange('animationIntensity', key)}
+                    aria-pressed={active}
+                    className={`py-3 px-2 sm:px-3 rounded-2xl border-2 transition-all ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-50/70'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
                   >
-                    {audioUploading.celebration ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        Uploading...
-                      </>
-                    ) : (
-                      <>
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                        </svg>
-                        {preferences.customAudio?.celebration?.fileName ? 'Replace' : 'Upload'} Celebration MP3
-                      </>
-                    )}
+                    <svg
+                      className={`w-5 h-5 mx-auto mb-1 ${active ? 'text-indigo-600' : 'text-slate-400'}`}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      {INTENSITY_ICONS[key]}
+                    </svg>
+                    <div className="text-slate-900 text-sm font-semibold">{setting.label}</div>
+                    <div className="text-slate-500 text-xs mt-0.5">{setting.description}</div>
                   </button>
-                  {audioError.celebration && (
-                    <p className="text-red-400 text-xs mt-2">{audioError.celebration}</p>
-                  )}
-                </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Sound Effects + Custom Audio */}
+          <div>
+            <label className="block text-slate-800 text-sm font-semibold mb-2.5">Sound Effects</label>
+            <button
+              type="button"
+              onClick={() => handleChange('soundEnabled', !preferences.soundEnabled)}
+              role="switch"
+              aria-label="Sound effects"
+              aria-checked={preferences.soundEnabled}
+              className={`w-full flex items-center justify-between py-3 px-4 rounded-2xl border-2 transition-all ${
+                preferences.soundEnabled
+                  ? 'border-emerald-500/50 bg-emerald-50/60'
+                  : 'border-slate-200 bg-slate-50'
+              }`}
+            >
+              <span className="text-left text-sm font-medium text-slate-800">
+                {preferences.soundEnabled ? 'Drumroll & celebration sounds enabled' : 'Sound effects disabled'}
+              </span>
+              <div
+                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                  preferences.soundEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+                }`}
+              >
+                <div
+                  className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
+                    preferences.soundEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
               </div>
+            </button>
+          </div>
+
+          {preferences.soundEnabled && (
+            <div id="custom-audio-section" className="grid sm:grid-cols-2 gap-3">
+              {[
+                { type: 'countdown', label: 'Countdown Sound', fallback: 'Using default drumroll', ref: countdownInputRef },
+                { type: 'celebration', label: 'Celebration Sound', fallback: 'Using default celebration', ref: celebrationInputRef },
+              ].map(({ type, label, fallback, ref: inputRef }) => {
+                const fileMeta = preferences.customAudio?.[type];
+                return (
+                  <div key={type} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <span className="text-slate-900 font-semibold text-xs">{label}</span>
+                      {fileMeta?.fileName ? (
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-slate-600 text-[11px] truncate max-w-[120px]" title={fileMeta.fileName}>
+                            {truncateFileName(fileMeta.fileName)} ({formatFileSize(fileMeta.size || 0)})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAudioDelete(type)}
+                            aria-label={`Remove ${type} audio`}
+                            disabled={audioUploading[type]}
+                            className="p-1 rounded-lg hover:bg-rose-100 text-rose-600 transition-colors"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 text-[11px]">{fallback}</span>
+                      )}
+                    </div>
+                    <input
+                      ref={inputRef}
+                      type="file"
+                      accept="audio/mpeg,.mp3"
+                      className="hidden"
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        if (file) handleAudioUpload(type, file);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => inputRef.current?.click()}
+                      disabled={audioUploading[type]}
+                      className="w-full py-2 px-3 rounded-xl border border-dashed border-slate-300 bg-white hover:border-indigo-400 text-slate-700 text-xs font-medium transition-colors"
+                    >
+                      {audioUploading[type] ? 'Uploading…' : fileMeta?.fileName ? `Replace ${type} MP3` : `Upload ${type} MP3 (max 5MB)`}
+                    </button>
+                    {audioError[type] && <p className="text-rose-600 text-xs mt-1.5">{audioError[type]}</p>}
+                  </div>
+                );
+              })}
             </div>
           )}
 
-          {/* Custom Message */}
+          {/* Custom Celebration Message */}
           <div>
-            <label className="block text-white/70 text-sm font-medium mb-3">
-              Custom Message <span className="text-white/40">(optional)</span>
+            <label htmlFor="custom-message-input" className="block text-slate-800 text-sm font-semibold mb-2">
+              Custom Celebration Message <span className="text-slate-400 font-normal">(optional)</span>
             </label>
             <div className="relative">
               <input
+                id="custom-message-input"
                 aria-label="Custom message"
                 type="text"
                 value={preferences.customMessage}
-                onChange={(e) => handleChange('customMessage', e.target.value)}
+                onChange={e => handleChange('customMessage', e.target.value)}
                 placeholder="Congratulations!"
                 maxLength={100}
-                className="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 text-white placeholder-white/30 focus:outline-none focus:border-white/30 transition-colors"
+                className="w-full bg-white border border-slate-300 rounded-xl py-2.5 px-4 pr-14 text-slate-900 placeholder-slate-400 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 text-xs">
+              <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs tabular-nums">
                 {preferences.customMessage.length}/100
               </span>
             </div>
-            <p className="text-white/40 text-xs mt-2">
-              This message will appear after the reveal. Leave empty for default "Congratulations!"
-            </p>
           </div>
 
-          {/* Emoji Selection */}
+          {/* Emoji & Skin Tone */}
           <div>
-            <label className="block text-white/70 text-sm font-medium mb-3">Reveal Emoji</label>
-
-            {/* Skin Tone Selector */}
-            <div className="mb-4">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-white/50 text-xs">Skin Tone</span>
-              </div>
-              <div className="flex gap-1.5">
-                {SKIN_TONES.map((tone) => (
-                  <button
-                    key={tone.id}
-                    onClick={() => handleSkinToneChange(tone.modifier)}
-                    className={`w-8 h-8 rounded-lg text-lg flex items-center justify-center transition-all ${
-                      (preferences.skinTone || '') === tone.modifier
-                        ? 'bg-white/20 border-2 border-white/50'
-                        : 'bg-white/5 border border-white/10 hover:border-white/30'
-                    }`}
-                    title={tone.label} aria-label={`Skin tone ${tone.label}`} aria-pressed={(preferences.skinTone || '') === tone.modifier}
-                  >
-                    {tone.modifier ? `👋${tone.modifier}` : '👋'}
-                  </button>
-                ))}
-              </div>
+            <label className="block text-slate-800 text-sm font-semibold mb-2.5">Reveal Emoji</label>
+            <div className="flex flex-wrap items-center gap-1.5 mb-3">
+              <span className="text-xs text-slate-500 mr-1">Skin tone:</span>
+              {SKIN_TONES.map(tone => (
+                <button
+                  key={tone.id}
+                  type="button"
+                  onClick={() => handleSkinToneChange(tone.modifier)}
+                  title={tone.label}
+                  aria-label={`Skin tone ${tone.label}`}
+                  aria-pressed={(preferences.skinTone || '') === tone.modifier}
+                  className={`w-8 h-8 rounded-lg text-base flex items-center justify-center transition-all ${
+                    (preferences.skinTone || '') === tone.modifier
+                      ? 'bg-indigo-100 border-2 border-indigo-500'
+                      : 'bg-slate-100 border border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  {tone.modifier ? `👋${tone.modifier}` : '👋'}
+                </button>
+              ))}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              {/* Boy Emoji */}
-              <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-blue-400 text-sm font-medium">Boy</span>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {['boy', 'girl'].map(kind => (
+                <div key={kind} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <p className={`text-xs font-bold mb-2 ${kind === 'boy' ? 'text-blue-700' : 'text-pink-700'}`}>
+                    {kind === 'boy' ? 'Boy' : 'Girl'}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {EMOJI_OPTIONS[kind].map(emojiObj => {
+                      const displayEmoji = emojiObj.supportsSkinTone
+                        ? applySkintone(emojiObj.base, preferences.skinTone || '')
+                        : emojiObj.base;
+                      const currentVal = preferences[`${kind}Emoji`];
+                      const isSelected =
+                        currentVal === displayEmoji ||
+                        (currentVal?.startsWith(emojiObj.base) && emojiObj.supportsSkinTone);
+                      return (
+                        <button
+                          key={emojiObj.base}
+                          type="button"
+                          onClick={() => handleChange(`${kind}Emoji`, displayEmoji)}
+                          aria-label={`${kind === 'boy' ? 'Boy' : 'Girl'} emoji ${displayEmoji}`}
+                          aria-pressed={isSelected}
+                          className={`w-10 h-10 rounded-xl text-xl flex items-center justify-center transition-all ${
+                            isSelected
+                              ? kind === 'boy'
+                                ? 'bg-blue-100 border-2 border-blue-500'
+                                : 'bg-pink-100 border-2 border-pink-500'
+                              : 'bg-white border border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          {displayEmoji}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {EMOJI_OPTIONS.boy.map((emojiObj) => {
-                    const displayEmoji = emojiObj.supportsSkinTone
-                      ? applySkintone(emojiObj.base, preferences.skinTone || '')
-                      : emojiObj.base;
-                    const isSelected = preferences.boyEmoji === displayEmoji ||
-                      (preferences.boyEmoji?.startsWith(emojiObj.base) && emojiObj.supportsSkinTone);
-                    return (
-                      <button
-                        key={emojiObj.base}
-                        onClick={() => handleChange('boyEmoji', displayEmoji)}
-                        aria-label={`Boy emoji ${displayEmoji}`} aria-pressed={isSelected}
-                        className={`w-10 h-10 rounded-lg text-2xl flex items-center justify-center transition-all ${
-                          isSelected
-                            ? 'bg-blue-500/30 border-2 border-blue-400'
-                            : 'bg-white/5 border border-white/10 hover:border-white/30'
-                        }`}
-                      >
-                        {displayEmoji}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Girl Emoji */}
-              <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-pink-400 text-sm font-medium">Girl</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {EMOJI_OPTIONS.girl.map((emojiObj) => {
-                    const displayEmoji = emojiObj.supportsSkinTone
-                      ? applySkintone(emojiObj.base, preferences.skinTone || '')
-                      : emojiObj.base;
-                    const isSelected = preferences.girlEmoji === displayEmoji ||
-                      (preferences.girlEmoji?.startsWith(emojiObj.base) && emojiObj.supportsSkinTone);
-                    return (
-                      <button
-                        key={emojiObj.base}
-                        onClick={() => handleChange('girlEmoji', displayEmoji)}
-                        aria-label={`Girl emoji ${displayEmoji}`} aria-pressed={isSelected}
-                        className={`w-10 h-10 rounded-lg text-2xl flex items-center justify-center transition-all ${
-                          isSelected
-                            ? 'bg-pink-500/30 border-2 border-pink-400'
-                            : 'bg-white/5 border border-white/10 hover:border-white/30'
-                        }`}
-                      >
-                        {displayEmoji}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              ))}
             </div>
           </div>
 
-          {/* Preview Section */}
-          <div className="pt-4 border-t border-white/10">
-            <label className="block text-white/70 text-sm font-medium mb-3">
-              Preview Your Reveal
-            </label>
-            <p className="text-white/40 text-xs mb-4">
-              See how your reveal will look with current settings (opens in new tab)
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
+          {/* Preview buttons */}
+          <div className="pt-4 border-t border-slate-100">
+            <p className="text-slate-800 text-sm font-semibold mb-1">Preview with your current settings</p>
+            <p className="text-slate-500 text-xs mb-3">Opens in a new tab. Never shows or changes your real answer.</p>
+            <div className="grid sm:grid-cols-2 gap-2.5">
               <button
+                type="button"
                 onClick={() => openPreview('boy')}
                 disabled={!revealCode}
-                className="py-3 px-4 rounded-xl border-2 border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 hover:border-blue-500/50 transition-all disabled:opacity-50 disabled:cursor-not-allowed group"
+                className="py-2.5 px-4 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
               >
-                <div className="flex items-center justify-center gap-2">
-                  <span className="text-2xl group-hover:scale-110 transition-transform">{preferences.boyEmoji || '👦'}</span>
-                  <span className="text-blue-300 font-medium">Preview Boy</span>
-                  <svg className="w-4 h-4 text-blue-400/60 group-hover:text-blue-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                  </svg>
-                </div>
+                <span>{preferences.boyEmoji || '👦'}</span> Preview Boy
               </button>
               <button
+                type="button"
                 onClick={() => openPreview('girl')}
                 disabled={!revealCode}
-                className="py-3 px-4 rounded-xl border-2 border-pink-500/30 bg-pink-500/10 hover:bg-pink-500/20 hover:border-pink-500/50 transition-all disabled:opacity-50 disabled:cursor-not-allowed group"
+                className="py-2.5 px-4 rounded-xl border border-pink-200 bg-pink-50 hover:bg-pink-100 text-pink-900 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
               >
-                <div className="flex items-center justify-center gap-2">
-                  <span className="text-2xl group-hover:scale-110 transition-transform">{preferences.girlEmoji || '👧'}</span>
-                  <span className="text-pink-300 font-medium">Preview Girl</span>
-                  <svg className="w-4 h-4 text-pink-400/60 group-hover:text-pink-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                  </svg>
-                </div>
+                <span>{preferences.girlEmoji || '👧'}</span> Preview Girl
               </button>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import apiClient from './apiClient';
-import { setRevealAccess } from './revealAccess';
+import { setRevealAccess, clearAllRevealAccess } from './revealAccess';
 
 /**
  * Auth Service
@@ -37,10 +37,39 @@ const authService = {
   },
 
   /**
-   * Logout user
+   * Logout user (revokes all devices on server when allDevices is true)
    */
-  logout() {
+  async logout(allDevices = false) {
+    if (allDevices && apiClient.getToken()) {
+      try {
+        await apiClient.post('/api/auth/logout', { allDevices: true });
+      } catch {
+        // Proceed with local cleanup even if network fails
+      }
+    }
     apiClient.setToken(null);
+    clearAllRevealAccess();
+  },
+
+  /**
+   * Change password and receive fresh session token
+   */
+  async changePassword(currentPassword, newPassword) {
+    const data = await apiClient.put('/api/auth/change-password', { currentPassword, newPassword });
+    if (data.token) {
+      apiClient.setToken(data.token);
+    }
+    return data;
+  },
+
+  /**
+   * Permanently delete account
+   */
+  async deleteAccount(password) {
+    const data = await apiClient.delete('/api/auth/account', true, {}, { password });
+    apiClient.setToken(null);
+    clearAllRevealAccess();
+    return data;
   },
 
   /**

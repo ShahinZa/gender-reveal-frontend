@@ -32,6 +32,6 @@ class ApiClient {
   get(endpoint, includeAuth = true, headers) { return this.request('GET', endpoint, undefined, includeAuth, headers); }
   post(endpoint, body, includeAuth = true, headers) { return this.request('POST', endpoint, body, includeAuth, headers); }
   put(endpoint, body, includeAuth = true, headers) { return this.request('PUT', endpoint, body, includeAuth, headers); }
-  delete(endpoint, includeAuth = true, headers) { return this.request('DELETE', endpoint, undefined, includeAuth, headers); }
+  delete(endpoint, includeAuth = true, headers, body = undefined) { return this.request('DELETE', endpoint, body, includeAuth, headers); }
 }
 export default new ApiClient(API_URL);

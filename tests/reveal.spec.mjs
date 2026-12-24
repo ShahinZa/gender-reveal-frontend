@@ -132,7 +132,7 @@ test('reveal mode keeps the latest choice during a slow save and supports keyboa
   expect(preferences.syncedReveal).toBe(false);
   expect(preferences.theme).toBe('gold');
   await page.getByRole('button', { name: /Customize The Big Reveal/ }).click();
-  await expect(page.getByRole('radio')).toHaveCount(2);
+  await expect(page.getByRole('radio')).toHaveCount(3);
   await page.setViewportSize({ width: 320, height: 568 });
   await noOverflow(page);
 });
@@ -399,4 +399,123 @@ test('small screens and unknown or invalid links never produce a blank page', as
   await page.setViewportSize({width:320,height:568});
   for(const path of ['/','/auth','/missing-page','/reveal/INVALIDCODE']) { await page.goto(path); await expect(page.locator('h1')).toBeVisible(); await noOverflow(page); }
   const user=await create(request); await page.goto(`/secret/${user.doctorCode}`); await expect(page.getByRole('button',{name:/Girl$/})).toBeVisible(); await noOverflow(page);
+});
+
+test('host who already knows can set mixed twins, schedule a party, receive live votes, start early, and replay', async ({ page, browser, request }) => {
+  const user = await create(request, { soundEnabled: false, countdownDuration: 3, revealStyle: 'fireworks' });
+  await login(page, user);
+  await page.goto('/dashboard?intent=known');
+
+  // Party title + mixed Boy & Girl twins selection directly on Dashboard
+  await page.getByLabel('Party Title').fill("Baby Alex's Reveal");
+  await page.getByRole('button', { name: /Twins/ }).click();
+  const babyCards = page.locator('text=Baby 1').locator('..');
+  await babyCards.getByRole('button', { name: /Boy/ }).click();
+  const baby2Card = page.locator('text=Baby 2').locator('..');
+  await baby2Card.getByRole('button', { name: /Girl/ }).click();
+  await page.getByRole('button', { name: /Save Boy & Girl Twins/ }).click();
+
+  await expect(page.getByRole('heading', { name: 'Your reveal party is scheduled' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open Party Lobby' })).toBeVisible();
+
+  // Guest opens the scheduled reveal lobby, sees countdown + title, and votes Boy & Girl
+  const guestContext = await browser.newContext();
+  const guest = await guestContext.newPage();
+  try {
+    await guest.goto(`http://127.0.0.1:3000/reveal/${user.revealCode}`);
+    await expect(guest.getByRole('heading', { name: "Baby Alex's Reveal" })).toBeVisible();
+    await expect(guest.getByLabel('Countdown to reveal')).toBeVisible();
+    await guest.getByRole('button', { name: /Boy & Girl/ }).click();
+    await expect(guest.getByText('1 vote')).toBeVisible();
+
+    // Host opens lobby and triggers Start Reveal Early
+    await page.getByRole('button', { name: 'Open Party Lobby' }).click();
+    await expect(page.getByRole('button', { name: 'Start Reveal Early' })).toBeVisible();
+    await page.getByRole('button', { name: 'Start Reveal Early' }).click();
+
+    // Both host and guest see the mixed twins celebration + poll winner + keepsake button
+    await expect(page.getByRole('heading', { name: 'BOY & GIRL!', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(guest.getByRole('heading', { name: 'BOY & GIRL!', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(guest.getByText('You called it!')).toBeVisible();
+    await expect(guest.getByRole('button', { name: /Save Keepsake Card/ })).toBeVisible();
+
+    // Replay works cleanly
+    await guest.getByRole('button', { name: /Replay/ }).click();
+    await expect(guest.getByRole('heading', { name: 'BOY & GIRL!', exact: true })).toBeVisible({ timeout: 15000 });
+  } finally {
+    await guestContext.close();
+  }
+});
+
+test('scheduled reveal unlocks automatically when countdown reaches zero, and latecomers can still reveal', async ({ page, browser, request }) => {
+  const user = await create(request, { soundEnabled: false, countdownDuration: 3, revealStyle: 'pop' });
+  await request.post(`${api}/api/host-set-gender`, { headers: user.headers, data: { gender: 'boy' } });
+  const soon = new Date(Date.now() + 4500).toISOString();
+  await request.put(`${api}/api/auth/preferences`, { headers: user.headers, data: { revealMode: 'scheduled', scheduledAt: soon, eventTitle: 'Countdown Party' } });
+
+  await page.goto(`/reveal/${user.revealCode}`);
+  await expect(page.getByRole('heading', { name: 'Countdown Party' })).toBeVisible();
+  await expect(page.getByLabel('Countdown to reveal')).toBeVisible();
+  await reviewScreenshot(page, 'scheduled-lobby');
+  await expect(page.getByRole('heading', { name: 'BOY!', exact: true })).toBeVisible({ timeout: 20000 });
+  await reviewScreenshot(page, 'reveal-celebration');
+
+  // Latecomer arriving after scheduled time gets an unlocked "Reveal Now" screen instead of an instant spoiler
+  const lateContext = await browser.newContext();
+  const latePage = await lateContext.newPage();
+  try {
+    await latePage.goto(`http://127.0.0.1:3000/reveal/${user.revealCode}`);
+    await expect(latePage.getByText('The reveal is unlocked!')).toBeVisible();
+    await latePage.getByRole('button', { name: 'Reveal Now' }).click();
+    await expect(latePage.getByRole('heading', { name: 'BOY!', exact: true })).toBeVisible({ timeout: 15000 });
+  } finally {
+    await lateContext.close();
+  }
+});
+
+test('bespoke 3s and 10s countdown tracks play at native speed without pitch distortion', async ({ page, request }) => {
+  const user = await create(request, { soundEnabled: true, countdownDuration: 3 });
+  await request.post(`${api}/api/host-set-gender`, { headers: user.headers, data: { gender: 'girl' } });
+  await watchAudio(page);
+  await page.goto(`/reveal/${user.revealCode}`);
+  await page.getByRole('button', { name: 'Enable sound', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal Now' }).click();
+  await expect.poll(() =>
+    page.evaluate(() =>
+      window.__audio.some(
+        audio => audio.dataset.source === '/drumroll-3s.mp3' && audio.playbackRate === 1 && !audio.paused && audio.currentTime > 0
+      )
+    )
+  ).toBe(true);
+  await expect(page.getByRole('heading', { name: 'GIRL!', exact: true })).toBeVisible({ timeout: 15000 });
+});
+
+test('account security menu supports password update, sign out everywhere, and signed-out notice', async ({ page, request }) => {
+  const user = await create(request);
+  await login(page, user);
+  await page.goto('/dashboard');
+
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('button', { name: /Manage Account & Security/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Account and Security' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Current password').fill(password);
+  await dialog.getByLabel('New password', { exact: true }).fill('BetterPass2026!');
+  await dialog.getByLabel('Confirm new password').fill('BetterPass2026!');
+  await dialog.getByRole('button', { name: 'Update password' }).click();
+  await expect(dialog).toContainText('Password updated!');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // Sign out everywhere revokes session and shows clean signed-out banner
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out of all devices' }).click();
+  await expect(page).toHaveURL(/\/auth\?mode=login&signedOut=1/);
+  await expect(page.getByText("You've been signed out safely.")).toBeVisible();
+
+  // Sign back in with the updated password
+  await page.getByLabel('Email', { exact: true }).fill(user.email);
+  await page.getByLabel('Password', { exact: true }).fill('BetterPass2026!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
 });

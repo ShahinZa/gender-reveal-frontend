@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import confetti from 'canvas-confetti';
 import { motion } from 'framer-motion';
 import { io } from 'socket.io-client';
@@ -7,20 +7,28 @@ import { genderService, authService } from '../api';
 import apiClient from '../api/apiClient';
 import { getRevealAccess } from '../api/revealAccess';
 import { useCountdown, useAudio, useHeartReactions, useRevealTheme } from '../hooks';
+import { getDefaultCountdownAudioUrl } from '../hooks/useAudio';
 import { Button, Card, Spinner, Alert } from '../components/common';
 import HeartReactions from '../components/HeartReactions';
-import { THEME_COLORS, INTENSITY_SETTINGS, DEFAULT_PREFERENCES, getEffectiveIntensityKey } from '../constants/revealThemes';
+import RevealOpeningStage from '../components/RevealOpeningStage';
+import TeamVoteWidget from '../components/TeamVoteWidget';
+import {
+  THEME_COLORS,
+  INTENSITY_SETTINGS,
+  DEFAULT_PREFERENCES,
+  getEffectiveIntensityKey,
+} from '../constants/revealThemes';
+import {
+  formatScheduledDateTime,
+  buildGoogleCalendarUrl,
+  downloadIcsFile,
+} from '../utils/calendarUtils';
+import { saveOrShareKeepsakeCard } from '../utils/keepsakeUtils';
 
-/**
- * PreviewBadge Component - Shows preview mode indicator
- * Single Responsibility: Display preview mode badge
- * Note: No close button needed - users can simply close the browser tab
- */
 const PreviewBadge = ({ isPreviewMode }) => {
   if (!isPreviewMode) return null;
-
   return (
-    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 bg-gradient-to-r from-purple-500/30 to-pink-500/30 backdrop-blur-md text-white text-xs font-medium px-4 py-2 rounded-full border border-white/20 shadow-lg">
+    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 bg-gradient-to-r from-purple-500/35 to-pink-500/35 backdrop-blur-md text-white text-xs font-medium px-4 py-2 rounded-full border border-white/20 shadow-lg">
       <span className="flex items-center gap-2">
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -35,14 +43,52 @@ const PreviewBadge = ({ isPreviewMode }) => {
 const SOCKET_URL = import.meta.env.VITE_API_URL || 'https://backend.babyreveal.party';
 const API_URL = import.meta.env.VITE_API_URL || 'https://backend.babyreveal.party';
 
-/**
- * Build full audio URL from relative path
- * @param {string|null} relativePath - e.g. "/api/audio/CODE/countdown"
- * @returns {string|null} Full URL or null
- */
-const buildAudioUrl = (relativePath) => {
+const buildAudioUrl = relativePath => {
   if (!relativePath) return null;
   return `${API_URL}${relativePath}`;
+};
+
+const getOrCreateVoterId = () => {
+  try {
+    const key = 'br_voter_id';
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? `v_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
+          : `v_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return `v_${Date.now().toString(36)}`;
+  }
+};
+
+const getSavedVote = code => {
+  try {
+    return localStorage.getItem(`br_vote_${String(code || '').toUpperCase()}`) || null;
+  } catch {
+    return null;
+  }
+};
+
+const saveVoteLocally = (code, choice) => {
+  try {
+    localStorage.setItem(`br_vote_${String(code || '').toUpperCase()}`, choice);
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+const formatRemainingParts = ms => {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  const pad = n => String(n).padStart(2, '0');
+  return { days: pad(days), hours: pad(hours), minutes: pad(minutes), seconds: pad(seconds) };
 };
 
 function RevealPage() {
@@ -50,7 +96,6 @@ function RevealPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  // Preview mode detection
   const isPreviewMode = searchParams.get('preview') === 'true';
   const previewGender = searchParams.get('gender');
 
@@ -58,12 +103,22 @@ function RevealPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [gender, setGender] = useState(null);
+  const [genders, setGenders] = useState(null);
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
+  const [scheduleUnlockedBanner, setScheduleUnlockedBanner] = useState(false);
+
+  // Voting state
+  const [votes, setVotes] = useState({ boy: 0, girl: 0, mixed: 0, total: 0 });
+  const [myVote, setMyVote] = useState(() => getSavedVote(code));
+  const [votingBusy, setVotingBusy] = useState(false);
+  const [voteError, setVoteError] = useState('');
+
+  // Keepsake download feedback
+  const [savingCard, setSavingCard] = useState(false);
+  const [cardNotice, setCardNotice] = useState('');
 
   // Sound gate state
   const [enablingSound, setEnablingSound] = useState(false);
-  // Set when the reveal already happened before this visit: after the
-  // sound gate we go straight to the celebration instead of 'ready'
   const [pendingReveal, setPendingReveal] = useState(false);
   const pendingEventRef = useRef(null);
   const startingRef = useRef(false);
@@ -75,22 +130,35 @@ function RevealPage() {
   const [passwordError, setPasswordError] = useState('');
   const [verifyingPassword, setVerifyingPassword] = useState(false);
 
-  // Synced reveal state
+  // Synced & Scheduled reveal state
   const [viewerCount, setViewerCount] = useState(1);
   const [isHost, setIsHost] = useState(false);
+  const [remainingMs, setRemainingMs] = useState(null);
+  const serverOffsetRef = useRef(0);
+  const autoTriggerRef = useRef(false);
   const socketRef = useRef(null);
-  const pollingRef = useRef(null); // Fallback polling
-  const spawnHeartRef = useRef(null); // Ref to hold latest spawnHeart function
-  const handleRevealStartedRef = useRef(null); // Ref to hold latest handler
-  const stepRef = useRef('loading'); // Latest step for timer/socket callbacks
-  const cannonsRef = useRef(null); // Active confetti side-cannon interval
-  const openingTimeoutRef = useRef(null); // opening -> reveal transition timer
-  const checkingStatusRef = useRef(false); // checkStatus re-entrancy guard
-  const wakeLockRef = useRef(null); // Screen wake lock while waiting/counting
+  const pollingRef = useRef(null);
+  const spawnHeartRef = useRef(null);
+  const handleRevealStartedRef = useRef(null);
+  const checkStatusRef = useRef(null);
+  const stepRef = useRef('loading');
+  const cannonsRef = useRef(null);
+  const openingTimeoutRef = useRef(null);
+  const checkingStatusRef = useRef(false);
+  const wakeLockRef = useRef(null);
 
-  const { unlockAudio, isAudioUnlocked, primeAudioPlayback, preloadDrumroll, preloadCelebration, playDrumroll, playCelebration, stopAudio, audioStatus } = useAudio();
+  const {
+    unlockAudio,
+    isAudioUnlocked,
+    primeAudioPlayback,
+    preloadDrumroll,
+    preloadCelebration,
+    playDrumroll,
+    playCelebration,
+    stopAudio,
+    audioStatus,
+  } = useAudio();
 
-  // Heart reactions hook
   const { hearts, sendHeart, spawnHeart } = useHeartReactions({
     socketRef,
     roomCode: code,
@@ -98,24 +166,20 @@ function RevealPage() {
     heartDuration: 2000,
   });
 
-  // Theme hook - must be called unconditionally (React hooks rule)
-  const revealTheme = useRevealTheme({ preferences, gender: gender || 'boy' });
-
-  // Keep spawnHeart ref updated for WebSocket listener
+  const revealTheme = useRevealTheme({ preferences, gender: gender || 'boy', genders });
   spawnHeartRef.current = spawnHeart;
 
-  // Memoize audio URLs to avoid object reference changes triggering duplicate preloads
-  // Use default audio if no custom audio is set
   const countdownAudioUrl = useMemo(
-    () => buildAudioUrl(preferences.customAudio?.countdown?.url) || '/drumroll.mp3',
-    [preferences.customAudio?.countdown?.url]
+    () =>
+      buildAudioUrl(preferences.customAudio?.countdown?.url) ||
+      getDefaultCountdownAudioUrl(preferences.countdownDuration),
+    [preferences.customAudio?.countdown?.url, preferences.countdownDuration]
   );
   const celebrationAudioUrl = useMemo(
     () => buildAudioUrl(preferences.customAudio?.celebration?.url) || '/celebration.mp3',
     [preferences.customAudio?.celebration?.url]
   );
 
-  // Preload audio when preferences are loaded (instant playback when user clicks reveal)
   useEffect(() => {
     if (preferences.soundEnabled) {
       preloadDrumroll(countdownAudioUrl);
@@ -123,63 +187,65 @@ function RevealPage() {
     }
   }, [preferences.soundEnabled, countdownAudioUrl, celebrationAudioUrl, preloadDrumroll, preloadCelebration]);
 
-  // Memoized confetti trigger - defined early as it's used by multiple callbacks
-  const triggerConfetti = useCallback((revealedGender, withSound = true) => {
-    const theme = THEME_COLORS[preferences.theme] || THEME_COLORS.classic;
-    const intensity = INTENSITY_SETTINGS[getEffectiveIntensityKey(preferences.animationIntensity)];
-    const colors = revealedGender === 'boy' ? theme.boy : theme.girl;
+  const triggerConfetti = useCallback(
+    (revealedOutcome, withSound = true) => {
+      const theme = THEME_COLORS[preferences.theme] || THEME_COLORS.classic;
+      const intensity = INTENSITY_SETTINGS[getEffectiveIntensityKey(preferences.animationIntensity)];
+      const colors =
+        revealedOutcome === 'boy'
+          ? theme.boy
+          : revealedOutcome === 'girl'
+            ? theme.girl
+            : theme.mixed;
 
-    if (withSound && preferences.soundEnabled) {
-      playCelebration(celebrationAudioUrl);
-    }
-
-    confetti({
-      particleCount: intensity.particleCount,
-      spread: 100,
-      origin: { y: 0.6 },
-      ticks: intensity.confettiTicks,
-      disableForReducedMotion: true,
-      colors
-    });
-
-    // Side cannons fire on a fixed interval, not every animation frame —
-    // per-frame confetti() calls overwhelm low-end phone CPUs/GPUs.
-    // Restart instead of stacking: rapid "More Confetti!" taps would
-    // otherwise accumulate intervals until the page freezes.
-    if (cannonsRef.current) {
-      clearInterval(cannonsRef.current);
-      cannonsRef.current = null;
-    }
-    const end = Date.now() + intensity.sideCannonDuration;
-    const cannons = setInterval(() => {
-      if (Date.now() >= end) {
-        clearInterval(cannons);
-        if (cannonsRef.current === cannons) cannonsRef.current = null;
-        return;
+      if (withSound && preferences.soundEnabled) {
+        playCelebration(celebrationAudioUrl);
       }
-      confetti({
-        particleCount: intensity.sideCannonParticles,
-        angle: 60,
-        spread: 55,
-        origin: { x: 0, y: 0.8 },
-        ticks: intensity.confettiTicks,
-        disableForReducedMotion: true,
-        colors
-      });
-      confetti({
-        particleCount: intensity.sideCannonParticles,
-        angle: 120,
-        spread: 55,
-        origin: { x: 1, y: 0.8 },
-        ticks: intensity.confettiTicks,
-        disableForReducedMotion: true,
-        colors
-      });
-    }, intensity.sideCannonInterval);
-    cannonsRef.current = cannons;
-  }, [preferences.theme, preferences.animationIntensity, preferences.soundEnabled, celebrationAudioUrl, playCelebration]);
 
-  // Countdown complete handler
+      confetti({
+        particleCount: intensity.particleCount,
+        spread: 100,
+        origin: { y: 0.6 },
+        ticks: intensity.confettiTicks,
+        disableForReducedMotion: true,
+        colors,
+      });
+
+      if (cannonsRef.current) {
+        clearInterval(cannonsRef.current);
+        cannonsRef.current = null;
+      }
+      const end = Date.now() + intensity.sideCannonDuration;
+      const cannons = setInterval(() => {
+        if (Date.now() >= end) {
+          clearInterval(cannons);
+          if (cannonsRef.current === cannons) cannonsRef.current = null;
+          return;
+        }
+        confetti({
+          particleCount: intensity.sideCannonParticles,
+          angle: 60,
+          spread: 55,
+          origin: { x: 0, y: 0.8 },
+          ticks: intensity.confettiTicks,
+          disableForReducedMotion: true,
+          colors,
+        });
+        confetti({
+          particleCount: intensity.sideCannonParticles,
+          angle: 120,
+          spread: 55,
+          origin: { x: 1, y: 0.8 },
+          ticks: intensity.confettiTicks,
+          disableForReducedMotion: true,
+          colors,
+        });
+      }, intensity.sideCannonInterval);
+      cannonsRef.current = cannons;
+    },
+    [preferences.theme, preferences.animationIntensity, preferences.soundEnabled, celebrationAudioUrl, playCelebration]
+  );
+
   const onCountdownComplete = useCallback(() => {
     setStep('opening');
     if (preferences.soundEnabled) {
@@ -187,69 +253,65 @@ function RevealPage() {
     }
     openingTimeoutRef.current = setTimeout(() => {
       setStep('reveal');
-      triggerConfetti(gender, false);
+      triggerConfetti(gender || 'boy', false);
     }, 1200);
   }, [gender, preferences.soundEnabled, celebrationAudioUrl, playCelebration, triggerConfetti]);
 
-  const { count, start: startCountdown } = useCountdown(5, onCountdownComplete);
+  const { count, start: startCountdown, reset: resetCountdown } = useCountdown(5, onCountdownComplete);
 
-  // Handle reveal started event (from WebSocket or polling)
-  const handleRevealStarted = useCallback((data) => {
-    if (!['boy', 'girl'].includes(data.gender)) return;
-    if (stepRef.current === 'sound-gate') {
-      pendingEventRef.current = { ...data, receivedAt: Date.now() };
-      setPendingReveal(true);
-      return;
-    }
-    // The reveal is already running locally (e.g. the host receiving their
-    // own broadcast, or a socket event racing the fallback poll) - a second
-    // trigger would reset the countdown and restart the audio
-    if (['countdown', 'opening', 'reveal'].includes(stepRef.current)) {
-      return;
-    }
-    const { gender: revealedGender, revealStartedAt, serverTime } = data;
-    const countdownDuration = preferences?.countdownDuration || 5;
-
-    // Calculate elapsed time using server time
-    const serverTimestamp = serverTime ? new Date(serverTime).getTime() + (data.receivedAt ? Date.now() - data.receivedAt : 0) : Date.now();
-    const startTime = new Date(revealStartedAt).getTime();
-    const elapsed = (serverTimestamp - startTime) / 1000;
-
-    if (elapsed < countdownDuration) {
-      // Still in countdown phase - join the countdown
-      setGender(revealedGender);
-      stepRef.current = 'countdown';
-      setStep('countdown');
-      if (preferences.soundEnabled) {
-        playDrumroll(countdownAudioUrl, countdownDuration - elapsed);
+  const handleRevealStarted = useCallback(
+    data => {
+      if (!['boy', 'girl', 'mixed'].includes(data.gender)) return;
+      if (stepRef.current === 'sound-gate') {
+        pendingEventRef.current = { ...data, receivedAt: Date.now() };
+        setPendingReveal(true);
+        return;
       }
-      startCountdown(countdownDuration - elapsed);
-    } else if (elapsed < countdownDuration + 2) {
-      // In opening animation phase
-      setGender(revealedGender);
-      stepRef.current = 'opening';
-      setStep('opening');
-      if (preferences.soundEnabled) {
-        playCelebration(celebrationAudioUrl);
+      if (['countdown', 'opening', 'reveal'].includes(stepRef.current)) {
+        return;
       }
-      openingTimeoutRef.current = setTimeout(() => {
+
+      const { gender: revealedGender, genders: revealedGenders, revealStartedAt, serverTime } = data;
+      const countdownDuration = preferences?.countdownDuration || 5;
+
+      const serverTimestamp = serverTime
+        ? new Date(serverTime).getTime() + (data.receivedAt ? Date.now() - data.receivedAt : 0)
+        : Date.now();
+      const startTime = revealStartedAt ? new Date(revealStartedAt).getTime() : serverTimestamp;
+      const elapsed = Math.max(0, (serverTimestamp - startTime) / 1000);
+
+      setGender(revealedGender);
+      if (Array.isArray(revealedGenders)) setGenders(revealedGenders);
+
+      if (elapsed < countdownDuration) {
+        stepRef.current = 'countdown';
+        setStep('countdown');
+        if (preferences.soundEnabled) {
+          playDrumroll(countdownAudioUrl, countdownDuration - elapsed, countdownDuration);
+        }
+        startCountdown(countdownDuration - elapsed);
+      } else if (elapsed < countdownDuration + 2) {
+        stepRef.current = 'opening';
+        setStep('opening');
+        if (preferences.soundEnabled) {
+          playCelebration(celebrationAudioUrl);
+        }
+        openingTimeoutRef.current = setTimeout(() => {
+          setStep('reveal');
+          triggerConfetti(revealedGender, false);
+        }, Math.max(0, (countdownDuration + 1.2 - elapsed) * 1000));
+      } else {
+        stepRef.current = 'reveal';
         setStep('reveal');
-        triggerConfetti(revealedGender, false);
-      }, Math.max(0, (countdownDuration + 1.2 - elapsed) * 1000));
-    } else {
-      // Already revealed - show final state
-      setGender(revealedGender);
-      stepRef.current = 'reveal';
-      setStep('reveal');
-      triggerConfetti(revealedGender);
-    }
-  }, [preferences, countdownAudioUrl, celebrationAudioUrl, playDrumroll, playCelebration, startCountdown, triggerConfetti]);
+        triggerConfetti(revealedGender);
+      }
+    },
+    [preferences, countdownAudioUrl, celebrationAudioUrl, playDrumroll, playCelebration, startCountdown, triggerConfetti]
+  );
 
-  // Keep refs updated so socket/timer callbacks always see latest values
   handleRevealStartedRef.current = handleRevealStarted;
   stepRef.current = step;
 
-  // Disconnect WebSocket and cleanup
   const disconnectWebSocket = useCallback(() => {
     if (socketRef.current) {
       socketRef.current.emit('leave-reveal', code);
@@ -263,20 +325,19 @@ function RevealPage() {
     }
   }, [code]);
 
-  // Fallback polling if WebSocket fails (defined before connectWebSocket as it's called by it)
   const startFallbackPolling = useCallback(() => {
     if (pollingRef.current) return;
-
     pollingRef.current = setInterval(async () => {
       try {
         const data = await genderService.getStatusByCode(code);
         if (data.viewerCount) setViewerCount(data.viewerCount);
-        if (data.revealStartedAt) {
+        if (data.votes) setVotes(data.votes);
+        if (data.revealStartedAt && data.gender) {
           clearInterval(pollingRef.current);
           pollingRef.current = null;
-          // Use ref to always get latest handler with current preferences
           handleRevealStartedRef.current?.({
             gender: data.gender,
+            genders: data.genders,
             revealStartedAt: data.revealStartedAt,
             serverTime: data.serverTime,
           });
@@ -292,107 +353,127 @@ function RevealPage() {
           setStep('password');
         }
       }
-    }, 1000);
+    }, 1500);
   }, [code]);
 
-  // Connect to WebSocket for real-time synced reveal
   const connectWebSocket = useCallback(() => {
-    // Prevent multiple connections - check if socket exists (connected or connecting)
     if (socketRef.current) return;
 
     const socket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
       timeout: 10000,
     });
-
-    // Store ref immediately to prevent duplicate connections
     socketRef.current = socket;
 
     socket.on('connect', () => {
-      const joinPayload = realtimeProtocolRef.current >= 2
-        ? { code, token: apiClient.getToken(), accessToken: getRevealAccess(code) }
-        : code;
-      socket.emit('join-reveal', joinPayload, (result) => {
+      const joinPayload =
+        realtimeProtocolRef.current >= 2
+          ? { code, token: apiClient.getToken(), accessToken: getRevealAccess(code) }
+          : code;
+      socket.emit('join-reveal', joinPayload, result => {
         if (result?.error) {
           if (result.code === 'REVEAL_PASSWORD_REQUIRED') setStep('password');
           else startFallbackPolling();
           return;
         }
-        genderService.getStatusByCode(code).then(data => {
-          if (data.revealStartedAt) handleRevealStartedRef.current?.(data);
-        }).catch(() => startFallbackPolling());
+        genderService
+          .getStatusByCode(code)
+          .then(data => {
+            if (data.votes) setVotes(data.votes);
+            if (data.revealStartedAt && data.gender) {
+              const mode = data.preferences?.revealMode || (data.preferences?.syncedReveal ? 'synced' : 'individual');
+              if (mode === 'synced' || stepRef.current === 'scheduled-lobby') {
+                handleRevealStartedRef.current?.(data);
+              }
+            }
+          })
+          .catch(() => startFallbackPolling());
       });
-      // Socket is live again - the fallback poll would double-deliver events
+
       if (pollingRef.current) {
         clearInterval(pollingRef.current);
         pollingRef.current = null;
       }
-      // Older servers do not acknowledge joins. Still recover events missed
-      // while disconnected during a rolling deployment.
+
       if (realtimeProtocolRef.current < 2) {
-        genderService.getStatusByCode(code).then(data => {
-          if (data.revealStartedAt) handleRevealStartedRef.current?.(data);
-        }).catch(() => startFallbackPolling());
+        genderService
+          .getStatusByCode(code)
+          .then(data => {
+            if (data.revealStartedAt && data.gender) handleRevealStartedRef.current?.(data);
+          })
+          .catch(() => startFallbackPolling());
       }
     });
 
-    socket.on('viewer-count', (count) => {
-      setViewerCount(count);
+    socket.on('viewer-count', countVal => {
+      setViewerCount(countVal);
     });
 
-    socket.on('reveal-started', (data) => {
+    socket.on('reveal-started', data => {
       handleRevealStartedRef.current?.(data);
     });
 
-    // Listen for hearts from other users
+    socket.on('votes-updated', nextVotes => {
+      if (nextVotes) setVotes(nextVotes);
+    });
+
+    socket.on('schedule-updated', update => {
+      if (update?.serverTime) {
+        serverOffsetRef.current = new Date(update.serverTime).getTime() - Date.now();
+      }
+      setPreferences(prev => ({
+        ...prev,
+        revealMode: update.revealMode ?? prev.revealMode,
+        syncedReveal: (update.revealMode ?? prev.revealMode) === 'synced',
+        scheduledAt: update.scheduledAt !== undefined ? update.scheduledAt : prev.scheduledAt,
+        eventTitle: update.eventTitle !== undefined ? update.eventTitle : prev.eventTitle,
+        votingEnabled: update.votingEnabled !== undefined ? update.votingEnabled : prev.votingEnabled,
+      }));
+      autoTriggerRef.current = false;
+    });
+
+    socket.on('secret-locked', () => {
+      if (stepRef.current === 'not-ready') {
+        checkStatusRef.current?.();
+      }
+    });
+
     socket.on('heart-received', () => {
       spawnHeartRef.current?.();
     });
 
     socket.on('disconnect', () => startFallbackPolling());
-
-    socket.on('connect_error', () => {
-      // Fall back to polling if WebSocket fails
-      startFallbackPolling();
-    });
+    socket.on('connect_error', () => startFallbackPolling());
   }, [code, startFallbackPolling]);
 
-  // Initialize preview mode
   const initPreviewMode = useCallback(async () => {
-    if (!previewGender || (previewGender !== 'boy' && previewGender !== 'girl')) {
+    if (!previewGender || !['boy', 'girl', 'mixed'].includes(previewGender)) {
       setError('Invalid preview gender. Use ?preview=true&gender=boy or ?preview=true&gender=girl');
       setStep('error');
       return;
     }
 
     try {
-      // First check if this is a valid reveal code
       const statusData = await genderService.getStatusByCode(code);
-
       if (statusData.isDoctor) {
         setError('Cannot preview a doctor link');
         setStep('error');
         return;
       }
 
-      // Try to get full preferences from authenticated endpoint (includes custom audio URLs)
-      // Fall back to public status preferences if not authenticated
       let userPrefs = { ...DEFAULT_PREFERENCES, ...(statusData.preferences || {}) };
-
       try {
         const authPrefs = await authService.getPreferences();
         if (statusData.isHost && authPrefs.preferences) {
           userPrefs = { ...DEFAULT_PREFERENCES, ...authPrefs.preferences };
         }
       } catch {
-        // Not authenticated or error - use public preferences (already set above)
+        // Use public preferences
       }
 
-      // Set UI immediately - audio URLs are already in preferences
       setPreferences(userPrefs);
       setGender(previewGender);
       setIsHost(statusData.isHost || false);
-      // Show sound gate if sound is enabled and audio not unlocked
       const needsSoundGate = userPrefs.soundEnabled && !isAudioUnlocked;
       setStep(needsSoundGate ? 'sound-gate' : 'ready');
     } catch (err) {
@@ -401,14 +482,9 @@ function RevealPage() {
     }
   }, [previewGender, code, isAudioUnlocked]);
 
-  // Latest initPreviewMode without re-triggering the init effect: its
-  // useCallback depends on isAudioUnlocked, and re-running init when audio
-  // unlocks bounced password-protected guests back to the password screen
-  // and tore down a live synced-reveal socket
   const initPreviewModeRef = useRef(initPreviewMode);
   initPreviewModeRef.current = initPreviewMode;
 
-  // Initialize on mount and cleanup on unmount
   useEffect(() => {
     if (isPreviewMode) {
       initPreviewModeRef.current();
@@ -416,7 +492,6 @@ function RevealPage() {
       checkStatus();
     }
 
-    // Handle page refresh/close - ensure socket disconnects
     const handleBeforeUnload = () => {
       if (socketRef.current) {
         socketRef.current.emit('leave-reveal', code);
@@ -425,53 +500,50 @@ function RevealPage() {
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
-
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       stopAudio();
       disconnectWebSocket();
-      if (cannonsRef.current) {
-        clearInterval(cannonsRef.current);
-        cannonsRef.current = null;
-      }
-      if (openingTimeoutRef.current) {
-        clearTimeout(openingTimeoutRef.current);
-        openingTimeoutRef.current = null;
-      }
+      if (cannonsRef.current) clearInterval(cannonsRef.current);
+      if (openingTimeoutRef.current) clearTimeout(openingTimeoutRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, stopAudio, disconnectWebSocket, isPreviewMode]);
 
-  // Phones suspend timers and sockets when the screen locks or the browser
-  // is backgrounded. Hold a screen wake lock while people are waiting for
-  // the moment, and re-sync on return so a reveal that started while the
-  // page was suspended is never missed.
+  // Wake lock & tab resume sync
   useEffect(() => {
-    const WAITING_STEPS = ['ready', 'sound-gate', 'password', 'countdown'];
-
+    const WAITING_STEPS = ['ready', 'scheduled-lobby', 'sound-gate', 'password', 'countdown'];
     const requestWakeLock = async () => {
       try {
         if (navigator.wakeLock && WAITING_STEPS.includes(stepRef.current)) {
           wakeLockRef.current = await navigator.wakeLock.request('screen');
         }
       } catch {
-        // Not granted or unsupported - nothing to do
+        // Unsupported or denied
       }
     };
 
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
-      requestWakeLock(); // Wake locks auto-release when the page hides
-      if (!isPreviewMode && ['ready', 'sound-gate'].includes(stepRef.current)) {
-        genderService.getStatusByCode(code).then((data) => {
-          if (data.revealStartedAt) {
-            handleRevealStartedRef.current?.({
-              gender: data.gender,
-              revealStartedAt: data.revealStartedAt,
-              serverTime: data.serverTime,
-            });
-          }
-        }).catch(() => {});
+      requestWakeLock();
+      if (!isPreviewMode && ['ready', 'scheduled-lobby', 'sound-gate'].includes(stepRef.current)) {
+        genderService
+          .getStatusByCode(code)
+          .then(data => {
+            if (data.serverTime) {
+              serverOffsetRef.current = new Date(data.serverTime).getTime() - Date.now();
+            }
+            if (data.votes) setVotes(data.votes);
+            if (data.revealStartedAt && data.gender) {
+              handleRevealStartedRef.current?.({
+                gender: data.gender,
+                genders: data.genders,
+                revealStartedAt: data.revealStartedAt,
+                serverTime: data.serverTime,
+              });
+            }
+          })
+          .catch(() => {});
       }
     };
 
@@ -484,31 +556,139 @@ function RevealPage() {
     };
   }, [step, code, isPreviewMode]);
 
-  const showStatus = (data) => {
+  // Scheduled lobby countdown ticker + auto-trigger at T-0
+  useEffect(() => {
+    if (step !== 'scheduled-lobby' || !preferences.scheduledAt) return;
+
+    const triggerAtZero = async () => {
+      if (autoTriggerRef.current) return;
+      autoTriggerRef.current = true;
+      try {
+        const data = await genderService.revealGender(code);
+        handleRevealStartedRef.current?.({
+          gender: data.gender,
+          genders: data.genders,
+          revealStartedAt: data.revealStartedAt || data.serverTime,
+          serverTime: data.serverTime,
+        });
+      } catch (err) {
+        if (err.data?.code === 'REVEAL_SCHEDULED') {
+          if (err.data?.serverTime) {
+            serverOffsetRef.current = new Date(err.data.serverTime).getTime() - Date.now();
+          }
+          setTimeout(() => {
+            autoTriggerRef.current = false;
+          }, 700);
+        } else {
+          setError(err.message || 'Could not start scheduled reveal');
+          setStep('error');
+        }
+      }
+    };
+
+    const tick = () => {
+      const targetMs = new Date(preferences.scheduledAt).getTime();
+      const syncedNow = Date.now() + serverOffsetRef.current;
+      const diff = Math.max(0, targetMs - syncedNow);
+      setRemainingMs(diff);
+      if (diff <= 0) {
+        triggerAtZero();
+      }
+    };
+
+    tick();
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
+  }, [step, preferences.scheduledAt, code]);
+
+  const showStatus = data => {
     realtimeProtocolRef.current = data.realtimeProtocol || 1;
-    if (data.isDoctor) throw new Error('This is the Secret Keeper link. Ask the parents for their Reveal link.');
-    const userPrefs = { ...DEFAULT_PREFERENCES, ...(data.preferences || {}) };
+    if (data.serverTime) {
+      serverOffsetRef.current = new Date(data.serverTime).getTime() - Date.now();
+    }
+    if (data.isDoctor) {
+      throw new Error('This is the Secret Keeper link. Ask the parents for their Reveal link.');
+    }
+
+    const fetchedPrefs = data.preferences || {};
+    const resolvedMode = fetchedPrefs.revealMode || (fetchedPrefs.syncedReveal ? 'synced' : 'individual');
+    const userPrefs = {
+      ...DEFAULT_PREFERENCES,
+      ...fetchedPrefs,
+      revealMode: resolvedMode,
+      syncedReveal: resolvedMode === 'synced',
+    };
     setPreferences(userPrefs);
     setIsHost(!!data.isHost);
+    if (data.votes) setVotes(data.votes);
     setError('');
-    if (!data.isSet) { setStep('not-ready'); return; }
+
+    const needsLiveRoom = resolvedMode === 'synced' || resolvedMode === 'scheduled' || userPrefs.votingEnabled !== false;
+    if (needsLiveRoom) connectWebSocket();
+
+    if (!data.isSet) {
+      stepRef.current = 'not-ready';
+      setStep('not-ready');
+      return;
+    }
+
+    // Scheduled mode BEFORE scheduled time (and not early-started)
+    if (resolvedMode === 'scheduled' && userPrefs.scheduledAt && !data.isScheduleReached && !data.revealStartedAt) {
+      const targetMs = new Date(userPrefs.scheduledAt).getTime();
+      const diff = Math.max(0, targetMs - (Date.now() + serverOffsetRef.current));
+      setRemainingMs(diff);
+      stepRef.current = 'scheduled-lobby';
+      setStep('scheduled-lobby');
+      return;
+    }
+
+    // Scheduled mode AFTER scheduled time
+    if (resolvedMode === 'scheduled') {
+      const countdownDur = userPrefs.countdownDuration || 5;
+      const startedMs = data.revealStartedAt ? new Date(data.revealStartedAt).getTime() : null;
+      const serverMs = data.serverTime ? new Date(data.serverTime).getTime() : Date.now();
+      const elapsedSec = startedMs ? (serverMs - startedMs) / 1000 : Infinity;
+
+      // If joining mid-live-countdown (within active countdown/opening window), sync live
+      if (data.revealStartedAt && data.gender && elapsedSec <= countdownDur + 2) {
+        const needsSound = userPrefs.soundEnabled && !isAudioUnlocked;
+        if (needsSound) {
+          stepRef.current = 'sound-gate';
+          setStep('sound-gate');
+          pendingEventRef.current = { ...data, receivedAt: Date.now() };
+          setPendingReveal(true);
+        } else {
+          stepRef.current = 'ready';
+          setStep('ready');
+          openingTimeoutRef.current = setTimeout(() => handleRevealStartedRef.current?.(data), 0);
+        }
+        return;
+      }
+
+      // Latecomer arriving after scheduled time — let them enjoy the full countdown!
+      setScheduleUnlockedBanner(true);
+      const needsSound = userPrefs.soundEnabled && !isAudioUnlocked;
+      stepRef.current = needsSound ? 'sound-gate' : 'ready';
+      setStep(stepRef.current);
+      return;
+    }
+
+    // Individual or Synced mode
     const needsSound = userPrefs.soundEnabled && !isAudioUnlocked;
     if (needsSound) {
       stepRef.current = 'sound-gate';
       setStep('sound-gate');
-      if (data.revealStartedAt) {
+      if (data.revealStartedAt && data.gender) {
         pendingEventRef.current = { ...data, receivedAt: Date.now() };
         setPendingReveal(true);
       }
     } else {
       stepRef.current = 'ready';
       setStep('ready');
-      if (data.revealStartedAt) {
-        // Let the preference update render before starting audio and countdown.
+      if (data.revealStartedAt && data.gender) {
         openingTimeoutRef.current = setTimeout(() => handleRevealStartedRef.current?.(data), 0);
       }
     }
-    if (userPrefs.syncedReveal) connectWebSocket();
   };
 
   const checkStatus = async () => {
@@ -516,10 +696,13 @@ function RevealPage() {
     checkingStatusRef.current = true;
     try {
       const data = await genderService.getStatusByCode(code);
-      // Support the existing backend during a frontend-first rollout.
       if (!data.isHost && !getRevealAccess(code) && !passwordRequired) {
         const check = await authService.checkRevealPassword(code);
-        if (check.passwordRequired) { setPasswordRequired(true); setStep('password'); return; }
+        if (check.passwordRequired) {
+          setPasswordRequired(true);
+          setStep('password');
+          return;
+        }
       }
       showStatus(data);
     } catch (err) {
@@ -530,12 +713,19 @@ function RevealPage() {
         setError(err.message || 'Unable to open this reveal. Please try again.');
         setStep('error');
       }
-    } finally { checkingStatusRef.current = false; }
+    } finally {
+      checkingStatusRef.current = false;
+    }
   };
+
+  checkStatusRef.current = checkStatus;
 
   const verifyPassword = async () => {
     if (verifyingPassword) return;
-    if (!passwordInput) { setPasswordError('Please enter the password'); return; }
+    if (!passwordInput) {
+      setPasswordError('Please enter the password');
+      return;
+    }
     setPasswordError('');
     setVerifyingPassword(true);
     try {
@@ -543,27 +733,52 @@ function RevealPage() {
       const data = await genderService.getStatusByCode(code);
       showStatus(data);
       setPasswordInput('');
-    } catch (err) { setPasswordError(err.message || 'Unable to verify. Please try again.'); }
-    finally { setVerifyingPassword(false); }
+    } catch (err) {
+      setPasswordError(err.message || 'Unable to verify. Please try again.');
+    } finally {
+      setVerifyingPassword(false);
+    }
   };
 
-  const startReveal = async () => {
+  const handleCastVote = async choice => {
+    if (votingBusy || isPreviewMode) return;
+    setVoteError('');
+    setVotingBusy(true);
+    // Unlock audio opportunistically on this tap while in scheduled lobby
+    if (stepRef.current === 'scheduled-lobby' && preferences.soundEnabled && !isAudioUnlocked) {
+      unlockAudio();
+      primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
+    }
+    try {
+      const voterId = getOrCreateVoterId();
+      const res = await genderService.castVote(code, voterId, choice);
+      setMyVote(choice);
+      saveVoteLocally(code, choice);
+      if (res.votes) setVotes(res.votes);
+    } catch (err) {
+      setVoteError(err.message || 'Could not save vote');
+    } finally {
+      setVotingBusy(false);
+    }
+  };
+
+  const startReveal = async (options = {}) => {
     if (startingRef.current) return;
     startingRef.current = true;
     setLoading(true);
 
-    // Prime while the tap gesture is still active - after the awaited
-    // API call the activation may have expired on mobile Safari
     if (preferences.soundEnabled) {
+      unlockAudio();
       primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
     }
 
     try {
-      // In preview mode, skip API call - gender is already set
       if (!isPreviewMode) {
-        const data = await genderService.revealGender(code);
+        const data = await genderService.revealGender(code, options);
         setGender(data.gender);
-        if (data.revealStartedAt) {
+        if (Array.isArray(data.genders)) setGenders(data.genders);
+        // Only follow shared revealStartedAt sync if live-synced or early host trigger
+        if (data.revealStartedAt && (preferences.revealMode === 'synced' || options.forceStart)) {
           handleRevealStartedRef.current?.(data);
           return;
         }
@@ -584,10 +799,49 @@ function RevealPage() {
     }
   };
 
+  const replayReveal = () => {
+    clearTimeout(openingTimeoutRef.current);
+    if (cannonsRef.current) clearInterval(cannonsRef.current);
+    confetti.reset();
+    resetCountdown();
+    stepRef.current = 'countdown';
+    setStep('countdown');
+    if (preferences.soundEnabled) {
+      unlockAudio();
+      playDrumroll(countdownAudioUrl, preferences.countdownDuration);
+    }
+    startCountdown(preferences.countdownDuration);
+  };
+
+  const handleSaveKeepsake = async () => {
+    if (savingCard) return;
+    setSavingCard(true);
+    setCardNotice('');
+    try {
+      const result = await saveOrShareKeepsakeCard({
+        gender: gender || 'boy',
+        genders,
+        babyCount: preferences.babyCount || 1,
+        eventTitle: preferences.eventTitle || '',
+        customMessage: preferences.customMessage || '',
+        themeKey: preferences.theme || 'classic',
+        boyEmoji: preferences.boyEmoji || '👦',
+        girlEmoji: preferences.girlEmoji || '👧',
+        votes: votes.total > 0 ? votes : null,
+      });
+      if (result === 'downloaded') setCardNotice('Keepsake card saved!');
+      else if (result === 'shared') setCardNotice('Keepsake card shared!');
+    } catch {
+      setCardNotice('Could not generate card on this device.');
+    } finally {
+      setSavingCard(false);
+    }
+  };
+
   // Loading
   if (step === 'loading') {
     return (
-      <div className="min-h-viewport flex items-center justify-center">
+      <div className="min-h-viewport reveal-stage flex items-center justify-center">
         <Spinner size="large" color="white" />
       </div>
     );
@@ -596,23 +850,21 @@ function RevealPage() {
   // Password required
   if (step === 'password') {
     return (
-      <div className="min-h-viewport relative overflow-hidden flex items-center justify-center px-4 py-12">
+      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 left-10 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl" />
-          <div className="absolute bottom-20 right-10 w-96 h-96 bg-pink-500/10 rounded-full blur-3xl" />
+          <div className="absolute top-20 left-10 w-72 h-72 bg-purple-500/15 rounded-full blur-3xl" />
+          <div className="absolute bottom-20 right-10 w-96 h-96 bg-pink-500/15 rounded-full blur-3xl" />
         </div>
 
         <div className="relative z-10 w-full max-w-md">
-          <Card className="text-center">
+          <Card surface="dark" className="text-center">
             <div className="mb-4 flex justify-center">
-              <svg className="w-16 h-16 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-14 h-14 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
               </svg>
             </div>
             <h1 className="text-2xl md:text-3xl font-bold text-white mb-2">Password Protected</h1>
-            <p className="text-white/60 mb-6">
-              Enter the password to view the reveal
-            </p>
+            <p className="text-white/60 text-sm mb-6">Enter the password to view the reveal</p>
 
             <div className="space-y-4">
               <input
@@ -621,21 +873,19 @@ function RevealPage() {
                 aria-label="Reveal password"
                 autoComplete="current-password"
                 value={passwordInput}
-                onChange={(e) => {
+                onChange={e => {
                   setPasswordInput(e.target.value);
                   setPasswordError('');
                 }}
-                onKeyDown={(e) => e.key === 'Enter' && verifyPassword()}
-                className="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-white/40 text-center text-lg focus:outline-none focus:border-white/40"
+                onKeyDown={e => e.key === 'Enter' && verifyPassword()}
+                className="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-white/40 text-center text-lg focus:outline-none focus:border-white/45"
                 autoFocus
               />
 
-              {passwordError && (
-                <Alert variant="error">{passwordError}</Alert>
-              )}
+              {passwordError && <Alert variant="error" surface="dark">{passwordError}</Alert>}
 
               <Button
-                variant="primary"
+                variant="accent"
                 fullWidth
                 onClick={verifyPassword}
                 disabled={verifyingPassword}
@@ -644,165 +894,59 @@ function RevealPage() {
               </Button>
             </div>
 
-            <p className="text-white/40 text-sm mt-6">
-              Ask the parents for the password
-            </p>
+            <p className="text-white/40 text-xs mt-6">Ask the parents for the password</p>
           </Card>
         </div>
       </div>
     );
   }
 
-  // Not ready
+  // Not ready (waiting for secret keeper / host to pick)
   if (step === 'not-ready') {
+    const isScheduled = preferences.revealMode === 'scheduled' && preferences.scheduledAt;
     return (
-      <div className="min-h-viewport relative overflow-hidden flex items-center justify-center px-4 py-12">
-        {/* Background gradients */}
+      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 left-10 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl" />
-          <div className="absolute bottom-20 right-10 w-96 h-96 bg-pink-500/10 rounded-full blur-3xl" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-amber-500/5 rounded-full blur-3xl" />
+          <div className="absolute top-20 left-10 w-72 h-72 bg-purple-500/15 rounded-full blur-3xl" />
+          <div className="absolute bottom-20 right-10 w-96 h-96 bg-pink-500/15 rounded-full blur-3xl" />
         </div>
 
-        <div className="relative z-10 w-full max-w-md">
-          <motion.div
-            className="bg-white/10 backdrop-blur-xl rounded-3xl border border-white/20 shadow-2xl p-8 text-center"
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.5, ease: 'easeOut' }}
-          >
-            {/* Gift icon with glow and float animation */}
-            <div className="relative inline-block mb-6">
-              {/* Glow ring behind gift */}
-              <motion.div
-                className="absolute inset-0 rounded-full bg-amber-400/20 blur-xl"
-                animate={{
-                  scale: [1, 1.3, 1],
-                  opacity: [0.3, 0.5, 0.3],
-                }}
-                transition={{
-                  duration: 3,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                }}
-              />
-              {/* Floating gift */}
-              <motion.div
-                className="relative text-7xl"
-                animate={{
-                  y: [0, -8, 0],
-                  rotate: [0, 3, -3, 0],
-                }}
-                transition={{
-                  duration: 4,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                }}
-              >
-                🎁
-              </motion.div>
-
-              {/* Small decorative sparkles */}
-              {[...Array(4)].map((_, i) => {
-                const positions = [
-                  { top: '-10px', right: '-5px' },
-                  { top: '5px', left: '-10px' },
-                  { bottom: '0px', right: '-8px' },
-                  { bottom: '-5px', left: '0px' },
-                ];
-                return (
-                  <motion.div
-                    key={i}
-                    className="absolute"
-                    style={positions[i]}
-                    initial={{ opacity: 0, scale: 0 }}
-                    animate={{
-                      opacity: [0, 1, 0],
-                      scale: [0, 1, 0],
-                    }}
-                    transition={{
-                      duration: 2,
-                      repeat: Infinity,
-                      delay: i * 0.5,
-                      ease: 'easeInOut',
-                    }}
-                  >
-                    <svg className="w-3 h-3 text-amber-300" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 0L14 10L24 12L14 14L12 24L10 14L0 12L10 10L12 0Z" />
-                    </svg>
-                  </motion.div>
-                );
-              })}
-            </div>
-
-            {/* Heading */}
-            <motion.h1
-              className="text-2xl md:text-3xl font-bold text-white mb-3"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.2 }}
-            >
-              Not Yet!
-            </motion.h1>
-
-            {/* Subtext */}
-            <motion.p
-              className="text-white/60 mb-2 text-base"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.3 }}
-            >
-              The big secret is still being kept.
-            </motion.p>
-            <motion.p
-              className="text-white/40 mb-8 text-sm"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.4 }}
-            >
-              Ask your secret keeper to confirm their selection, then check again.
-            </motion.p>
-
-            {/* Enhanced button */}
-            <motion.button
-              className="w-full py-3 px-6 rounded-xl font-medium text-base text-white bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-amber-500/20 border border-amber-400/30 hover:border-amber-400/50 hover:from-amber-500/30 hover:via-orange-500/30 hover:to-amber-500/30 transition-all duration-300 flex items-center justify-center gap-2"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.5 }}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={checkStatus}
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-                <path d="M21 3v5h-5" />
-              </svg>
-              Check Now
-            </motion.button>
-
-            {/* Audio preload status - caching for when reveal is ready */}
-            {preferences.soundEnabled && audioStatus !== 'idle' && (
-              <motion.div
-                className="flex items-center justify-center gap-1.5 mt-4"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.6 }}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${
-                    audioStatus === 'loading'
-                      ? 'bg-amber-400/80 animate-pulse'
-                      : 'bg-emerald-400/80'
-                  }`}
-                />
-                <span className={`text-[10px] tracking-wide transition-colors duration-300 ${
-                  audioStatus === 'loading' ? 'text-white/30' : 'text-white/40'
-                }`}>
-                  {audioStatus === 'loading' ? 'Loading sounds' : audioStatus === 'error' ? 'Sound unavailable — your reveal will still work' : audioStatus === 'fallback' ? 'Using default sounds' : 'Sounds ready'}
-                </span>
-              </motion.div>
+        <div className="relative z-10 w-full max-w-md space-y-5">
+          <div className="bg-white/[0.08] backdrop-blur-xl rounded-3xl border border-white/15 shadow-2xl p-8 text-center">
+            {preferences.eventTitle && (
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-300 mb-3">
+                {preferences.eventTitle}
+              </p>
             )}
-          </motion.div>
+            <div className="text-6xl mb-5 animate-float">🎁</div>
+            <h1 className="text-2xl md:text-3xl font-bold text-white mb-2">Not Yet!</h1>
+            <p className="text-white/65 text-sm mb-2">
+              {isScheduled
+                ? `Planned for ${formatScheduledDateTime(preferences.scheduledAt)}. Waiting for the secret to be locked in.`
+                : 'The big secret is still being kept.'}
+            </p>
+            <p className="text-white/45 text-xs mb-6">
+              Ask your secret keeper to confirm their selection, then check again.
+            </p>
+
+            <button
+              onClick={checkStatus}
+              className="w-full py-3 px-6 rounded-full font-semibold text-sm text-slate-900 bg-white hover:bg-slate-100 transition-all"
+            >
+              Check Now
+            </button>
+          </div>
+
+          {preferences.votingEnabled !== false && !isPreviewMode && (
+            <TeamVoteWidget
+              votes={votes}
+              myVote={myVote}
+              babyCount={preferences.babyCount || 1}
+              onVote={handleCastVote}
+              submitting={votingBusy}
+              error={voteError}
+            />
+          )}
         </div>
       </div>
     );
@@ -811,18 +955,13 @@ function RevealPage() {
   // Error
   if (step === 'error') {
     return (
-      <div className="min-h-viewport relative overflow-hidden flex items-center justify-center px-4 py-12">
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 left-10 w-72 h-72 bg-red-500/10 rounded-full blur-3xl" />
-          <div className="absolute bottom-20 right-10 w-96 h-96 bg-pink-500/10 rounded-full blur-3xl" />
-        </div>
-
+      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
         <div className="relative z-10 w-full max-w-md">
-          <Card className="text-center">
-            <div className="text-6xl mb-4">⚠️</div>
-            <h1 className="text-2xl md:text-3xl font-bold text-white mb-4">Let’s try that again</h1>
-            <Alert variant="error">{error}</Alert>
-            <Button variant="secondary" fullWidth onClick={checkStatus} className="mt-4">
+          <Card surface="dark" className="text-center">
+            <div className="text-5xl mb-4">⚠️</div>
+            <h1 className="text-2xl font-bold text-white mb-3">Let’s try that again</h1>
+            <Alert variant="error" surface="dark">{error}</Alert>
+            <Button variant="darkSecondary" fullWidth onClick={checkStatus} className="mt-4">
               Try Again
             </Button>
           </Card>
@@ -831,17 +970,13 @@ function RevealPage() {
     );
   }
 
-  // Sound Gate - show before ready when sound is enabled but not unlocked
+  // Sound Gate
   if (step === 'sound-gate') {
     const handleEnableSound = () => {
       if (enablingSound) return;
       setEnablingSound(true);
-      // Unlock and bless the real audio elements synchronously while the
-      // tap gesture is active - the celebration later plays from a timer
-      // callback, which mobile browsers block for unblessed elements
       unlockAudio();
       primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
-      // Let the spinner paint before the heavier next screen mounts
       setTimeout(() => {
         setEnablingSound(false);
         if (pendingReveal) {
@@ -856,7 +991,6 @@ function RevealPage() {
     };
 
     const handleContinueSilent = () => {
-      // Disable sound for this session
       setPreferences(prev => ({ ...prev, soundEnabled: false }));
       if (pendingReveal) {
         setPendingReveal(false);
@@ -869,59 +1003,37 @@ function RevealPage() {
     };
 
     return (
-      <div className="min-h-viewport relative overflow-hidden flex items-center justify-center px-4">
+      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4">
         <PreviewBadge isPreviewMode={isPreviewMode} />
-
-        {/* Subtle background */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] h-[400px] bg-purple-500/10 rounded-full blur-3xl" />
-        </div>
-
         <motion.div
           className="relative z-10 w-full max-w-xs"
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.3, ease: 'easeOut' }}
+          transition={{ duration: 0.25 }}
         >
-          <div className="bg-white/10 backdrop-blur-xl rounded-2xl border border-white/20 shadow-2xl p-5 text-center">
-            {/* Compact sound icon */}
-            <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-gradient-to-br from-amber-400/25 to-orange-500/25 border border-amber-400/40 flex items-center justify-center">
-              <svg className="w-6 h-6 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div className="bg-white/10 backdrop-blur-xl rounded-3xl border border-white/15 shadow-2xl p-6 text-center">
+            <div className="w-12 h-12 mx-auto mb-4 rounded-2xl bg-amber-400/20 border border-amber-400/35 flex items-center justify-center text-amber-300">
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
               </svg>
             </div>
-
-            <h2 className="text-lg font-semibold text-white mb-1">
-              Enable Sound?
-            </h2>
-            <p className="text-white/50 text-sm mb-5">
-              For the full reveal experience
-            </p>
-
-            {/* Compact buttons */}
+            <h2 className="text-lg font-bold text-white mb-1">Enable Sound?</h2>
+            <p className="text-white/55 text-sm mb-5">For the drumroll &amp; celebration music</p>
             <div className="flex gap-2">
               <button
-                className="flex-1 py-2.5 px-4 rounded-lg font-medium text-sm text-white/60 hover:text-white hover:bg-white/10 transition-all duration-200 disabled:opacity-40"
+                className="flex-1 py-2.5 px-4 rounded-full font-medium text-sm text-white/70 hover:text-white hover:bg-white/10 transition-all disabled:opacity-40"
                 onClick={handleContinueSilent}
                 disabled={enablingSound}
               >
                 Stay muted
               </button>
-              <motion.button
-                className="flex-1 py-2.5 px-4 rounded-lg font-semibold text-sm text-amber-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:shadow-md hover:shadow-amber-400/25 transition-all duration-200 disabled:opacity-80 flex items-center justify-center gap-2"
+              <button
+                className="flex-1 py-2.5 px-4 rounded-full font-semibold text-sm text-slate-900 bg-white hover:bg-slate-100 transition-all disabled:opacity-70"
                 onClick={handleEnableSound}
                 disabled={enablingSound}
-                whileTap={{ scale: 0.97 }}
               >
-                {enablingSound ? (
-                  <>
-                    <span className="inline-block w-4 h-4 border-2 border-amber-950/30 border-t-amber-950 rounded-full animate-spin" />
-                    Enabling…
-                  </>
-                ) : (
-                  'Enable sound'
-                )}
-              </motion.button>
+                {enablingSound ? 'Enabling…' : 'Enable sound'}
+              </button>
             </div>
           </div>
         </motion.div>
@@ -929,172 +1041,297 @@ function RevealPage() {
     );
   }
 
-  // Ready
+  // NEW: Scheduled Countdown Waiting Lobby
+  if (step === 'scheduled-lobby') {
+    const parts = formatRemainingParts(remainingMs ?? 0);
+    const revealUrl = window.location.href;
+
+    return (
+      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
+        <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={!isPreviewMode} />
+
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          <div className="absolute top-16 left-10 w-80 h-80 bg-pink-500/18 rounded-full blur-3xl animate-pulse" />
+          <div className="absolute bottom-16 right-10 w-96 h-96 bg-blue-500/18 rounded-full blur-3xl animate-pulse" />
+        </div>
+        <div className="stars" />
+
+        <div className="relative z-10 w-full max-w-lg text-center space-y-6 pb-20 sm:pb-6">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3.5 py-1.5 text-xs font-semibold text-indigo-200 mb-4">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              Scheduled Gender Reveal
+              {viewerCount > 1 && <span className="text-white/60">· {viewerCount} here</span>}
+            </span>
+
+            <h1 className="text-3xl sm:text-5xl font-extrabold text-white mb-2">
+              {preferences.eventTitle || 'The Big Reveal'}
+            </h1>
+            <p className="text-white/65 text-sm sm:text-base">
+              Unlocks automatically on <span className="text-white font-semibold">{formatScheduledDateTime(preferences.scheduledAt)}</span>
+            </p>
+          </div>
+
+          {/* 4-Tile Live Countdown Clock */}
+          <div
+            aria-label="Countdown to reveal"
+            className="grid grid-cols-4 gap-2.5 sm:gap-3.5 max-w-md mx-auto"
+          >
+            {[
+              [parts.days, 'DAYS'],
+              [parts.hours, 'HOURS'],
+              [parts.minutes, 'MIN'],
+              [parts.seconds, 'SEC'],
+            ].map(([value, label]) => (
+              <div
+                key={label}
+                className="rounded-2xl bg-white/[0.08] border border-white/15 py-4 sm:py-5 px-2 backdrop-blur-md shadow-lg"
+              >
+                <div className="font-display font-extrabold text-3xl sm:text-5xl text-white tabular-nums leading-none">
+                  {value}
+                </div>
+                <div className="text-[10px] sm:text-xs font-semibold tracking-[0.16em] text-white/50 mt-2">
+                  {label}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Add to Calendar + Sound Check row */}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <a
+              href={buildGoogleCalendarUrl({
+                title: preferences.eventTitle,
+                startIso: preferences.scheduledAt,
+                revealUrl,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors"
+            >
+              📅 Google Calendar
+            </a>
+            <button
+              type="button"
+              onClick={() =>
+                downloadIcsFile({
+                  title: preferences.eventTitle,
+                  startIso: preferences.scheduledAt,
+                  revealUrl,
+                })
+              }
+              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors"
+            >
+              ⬇ Download .ics
+            </button>
+            {preferences.soundEnabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudio();
+                  primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
+                }}
+                className={`px-4 py-2 rounded-full border text-xs font-semibold transition-colors ${
+                  isAudioUnlocked
+                    ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-200'
+                    : 'bg-amber-400 text-slate-900 border-amber-300 hover:bg-amber-300'
+                }`}
+              >
+                {isAudioUnlocked ? '🔊 Party sound ready' : '🔊 Tap to enable sound'}
+              </button>
+            )}
+          </div>
+
+          {/* Live Team Boy vs Team Girl Guest Poll */}
+          {preferences.votingEnabled !== false && (
+            <TeamVoteWidget
+              votes={votes}
+              myVote={myVote}
+              babyCount={preferences.babyCount || 1}
+              onVote={handleCastVote}
+              submitting={votingBusy}
+              error={voteError}
+            />
+          )}
+
+          {/* Host Controls */}
+          {isHost ? (
+            <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => startReveal({ forceStart: true })}
+                className="px-5 py-2.5 rounded-full bg-white text-slate-900 font-semibold text-xs sm:text-sm hover:bg-slate-100 transition-colors"
+              >
+                {loading ? 'Starting…' : 'Start Reveal Early'}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white/85 text-xs sm:text-sm font-medium transition-colors"
+              >
+                Reschedule in Dashboard
+              </button>
+            </div>
+          ) : (
+            <p className="text-white/45 text-xs">
+              Keep this page open — the countdown and reveal start automatically at zero!
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Ready (Own Pace, Synced Host/Guest, Scheduled Latecomer, Preview)
   if (step === 'ready') {
-    const isSynced = preferences.syncedReveal && !isPreviewMode;
+    const isSynced = preferences.revealMode === 'synced' && !isPreviewMode;
     const showHostView = !isSynced || isHost;
 
     return (
-      <div className="min-h-viewport relative overflow-hidden flex items-center justify-center px-4 py-12">
+      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
         <PreviewBadge isPreviewMode={isPreviewMode} />
-
-        {/* Heart reactions for synced mode */}
         <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isSynced} />
 
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className="absolute top-20 left-10 w-72 h-72 bg-pink-500/20 rounded-full blur-3xl animate-pulse" />
           <div className="absolute bottom-20 right-10 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-[500px] h-[500px] bg-purple-500/10 rounded-full blur-3xl" />
         </div>
-
         <div className="stars" />
 
         {showHostView ? (
-          // Host view - can trigger the reveal
-          <div className="relative z-10 text-center animate-fade-in">
-            {/* Host badge for synced mode */}
-            {isSynced && isHost && !isPreviewMode && (
-              <div className="inline-flex items-center gap-2 bg-amber-500/20 border border-amber-400/30 rounded-full px-3 py-1.5 mb-6">
-                <svg className="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
-                </svg>
-                <span className="text-amber-300 text-sm font-medium">You are the host</span>
-              </div>
-            )}
-
-            <h1 className="text-4xl sm:text-5xl md:text-7xl font-bold text-white mb-3 sm:mb-4 text-shadow-lg">Ready?</h1>
-            <p className="text-white/70 text-lg sm:text-xl mb-6 sm:mb-8">
-              The moment you've been waiting for...
-            </p>
-
-            {/* Viewer count for synced mode - subtract 1 to exclude host */}
-            {isSynced && viewerCount > 1 && (
-              <div className="inline-flex items-center gap-2 bg-purple-500/20 border border-purple-400/30 rounded-full px-4 py-2 mb-8">
-                <div className="flex -space-x-2">
-                  {[...Array(Math.min(viewerCount - 1, 5))].map((_, i) => (
-                    <div key={i} className="w-6 h-6 rounded-full bg-gradient-to-br from-purple-400 to-pink-400 border-2 border-purple-900 flex items-center justify-center text-xs text-white font-bold">
-                      {i === 4 && viewerCount - 1 > 5 ? `+${viewerCount - 5}` : ''}
-                    </div>
-                  ))}
+          <div className="relative z-10 text-center animate-fade-in max-w-md w-full space-y-6 pb-16 sm:pb-0">
+            <div>
+              {preferences.eventTitle && (
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-300 mb-3">
+                  {preferences.eventTitle}
+                </p>
+              )}
+              {isSynced && isHost && !isPreviewMode && (
+                <div className="inline-flex items-center gap-2 bg-amber-500/20 border border-amber-400/30 rounded-full px-3.5 py-1.5 mb-4">
+                  <span className="text-amber-300 text-xs font-semibold">✨ You are the host</span>
                 </div>
-                <span className="text-purple-300 text-sm font-medium">
+              )}
+              {scheduleUnlockedBanner && !isPreviewMode && (
+                <div className="inline-flex items-center gap-2 bg-emerald-500/20 border border-emerald-400/30 rounded-full px-3.5 py-1.5 mb-4">
+                  <span className="text-emerald-200 text-xs font-semibold">🎉 The reveal is unlocked!</span>
+                </div>
+              )}
+
+              <h1 className="text-4xl sm:text-6xl font-extrabold text-white mb-3 text-shadow-lg">Ready?</h1>
+              <p className="text-white/70 text-base sm:text-lg">
+                The moment you&apos;ve been waiting for…
+              </p>
+            </div>
+
+            {isSynced && viewerCount > 1 && (
+              <div className="inline-flex items-center gap-2 bg-purple-500/20 border border-purple-400/30 rounded-full px-4 py-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-purple-200 text-sm font-medium">
                   {viewerCount - 1} {viewerCount - 1 === 1 ? 'guest is' : 'guests are'} watching
                 </span>
               </div>
             )}
 
-            <div className="relative mb-8 sm:mb-12 flex items-center justify-center">
-              <div className="absolute w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-amber-400/25 blur-3xl animate-pulse" />
-              <div className="relative text-7xl sm:text-8xl md:text-9xl animate-float drop-shadow-[0_0_25px_rgba(251,191,36,0.4)]">🎁</div>
+            <div className="relative py-2 flex items-center justify-center">
+              <div className="absolute w-36 h-36 rounded-full bg-amber-400/20 blur-3xl animate-pulse" />
+              <div className="relative text-7xl sm:text-8xl animate-float">🎁</div>
             </div>
 
-            <button
-              className="group relative overflow-hidden bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-amber-950 font-bold py-4 px-9 text-xl sm:py-6 sm:px-14 sm:text-2xl rounded-full shadow-xl shadow-amber-400/30 hover:shadow-2xl hover:shadow-amber-400/50 transition-all duration-300 hover:scale-105 disabled:opacity-50 disabled:hover:scale-100"
-              onClick={startReveal}
-              disabled={loading}
-            >
-              <span className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-out bg-gradient-to-r from-transparent via-white/50 to-transparent" />
-              <span className="relative flex items-center justify-center gap-2.5 whitespace-nowrap">
-                {loading ? (
-                  <span className="inline-block w-8 h-8 border-4 border-amber-950/30 border-t-amber-950 rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z" />
-                    </svg>
-                    Reveal Now
-                  </>
-                )}
-              </span>
-            </button>
-
-            {/* Audio preload status indicator - subtle, non-blocking */}
-            {preferences.soundEnabled && audioStatus !== 'idle' && (
-              <div className="flex items-center justify-center gap-1.5 mt-3">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${
-                    audioStatus === 'loading'
-                      ? 'bg-amber-400/80 animate-pulse'
-                      : 'bg-emerald-400/80'
-                  }`}
-                />
-                <span className={`text-[10px] tracking-wide transition-colors duration-300 ${
-                  audioStatus === 'loading' ? 'text-white/30' : 'text-white/40'
-                }`}>
-                  {audioStatus === 'loading' ? 'Loading sounds' : audioStatus === 'error' ? 'Sound unavailable — your reveal will still work' : audioStatus === 'fallback' ? 'Using default sounds' : 'Sounds ready'}
+            <div>
+              <button
+                className="group relative overflow-hidden bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-amber-950 font-bold py-4 px-10 text-xl sm:py-5 sm:px-14 sm:text-2xl rounded-full shadow-xl shadow-amber-400/30 hover:shadow-2xl hover:shadow-amber-400/50 transition-all hover:scale-105 disabled:opacity-50"
+                onClick={() => startReveal()}
+                disabled={loading}
+              >
+                <span className="relative flex items-center justify-center gap-2.5 whitespace-nowrap">
+                  {loading ? (
+                    <span className="inline-block w-7 h-7 border-4 border-amber-950/30 border-t-amber-950 rounded-full animate-spin" />
+                  ) : (
+                    'Reveal Now'
+                  )}
                 </span>
-              </div>
+              </button>
+
+              {preferences.soundEnabled && audioStatus !== 'idle' && (
+                <div className="flex items-center justify-center gap-1.5 mt-3">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      audioStatus === 'loading' ? 'bg-amber-400/80 animate-pulse' : 'bg-emerald-400/80'
+                    }`}
+                  />
+                  <span className="text-[11px] text-white/45">
+                    {audioStatus === 'loading'
+                      ? 'Loading sounds'
+                      : audioStatus === 'error'
+                        ? 'Sound unavailable — reveal still works'
+                        : audioStatus === 'fallback'
+                          ? 'Using default sounds'
+                          : 'Sounds ready'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Optional Pre-Reveal Guess for guests */}
+            {!isPreviewMode && preferences.votingEnabled !== false && (!isSynced || !isHost) && (
+              <TeamVoteWidget
+                votes={votes}
+                myVote={myVote}
+                babyCount={preferences.babyCount || 1}
+                onVote={handleCastVote}
+                submitting={votingBusy}
+                error={voteError}
+              />
             )}
 
-            <p className="text-white/50 text-sm mt-6 sm:mt-8 max-w-xs sm:max-w-none mx-auto">
+            <p className="text-white/50 text-xs sm:text-sm">
               {isSynced
-                ? 'Everyone watching will see the reveal at the same time'
-                : 'Gather everyone close, then tap the button when you are ready'}
+                ? 'Everyone watching will see the reveal at the exact same time.'
+                : 'Gather everyone close, then tap the button when you are ready.'}
             </p>
           </div>
         ) : (
-          // Guest view - waiting for host to start; bottom padding keeps the
-          // host-login footer clear of the fixed heart-reaction button on phones
-          <div className="relative z-10 text-center animate-fade-in max-w-md pb-24 sm:pb-0">
-            <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-purple-500/20 border border-purple-400/30 flex items-center justify-center">
-              <svg className="w-10 h-10 text-purple-400 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
+          <div className="relative z-10 text-center animate-fade-in max-w-md w-full space-y-6 pb-24 sm:pb-6">
+            <div>
+              {preferences.eventTitle && (
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-300 mb-3">
+                  {preferences.eventTitle}
+                </p>
+              )}
+              <div className="text-6xl mb-4 animate-float">🎁</div>
+              <h1 className="text-4xl md:text-5xl font-extrabold text-white mb-3">Get ready...</h1>
+              <p className="text-white/65 text-base">
+                The big moment is coming! Stay on this page — the reveal will start automatically.
+              </p>
             </div>
 
-            <h1 className="text-4xl md:text-5xl font-bold text-white mb-4">
-              Get ready...
-            </h1>
-
-            <p className="text-white/60 text-lg mb-8">
-              The big moment is coming! Stay on this page, the reveal will start automatically.
-            </p>
-
             {viewerCount > 1 && (
-              <div className="inline-flex items-center gap-2 bg-white/10 border border-white/20 rounded-full px-4 py-2 mb-8">
-                <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
-                <span className="text-white/70 text-sm">
+              <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 rounded-full px-4 py-1.5">
+                <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-white/80 text-sm">
                   Watching with {viewerCount - 1} {viewerCount - 1 === 1 ? 'other' : 'others'}
                 </span>
               </div>
             )}
 
-            <div className="text-7xl mb-8 animate-float">🎁</div>
-
-            <div className="flex items-center justify-center gap-2 text-white/40 text-sm">
-              <div className="w-2 h-2 rounded-full bg-purple-400 animate-bounce" style={{ animationDelay: '0ms' }} />
-              <div className="w-2 h-2 rounded-full bg-purple-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-              <div className="w-2 h-2 rounded-full bg-purple-400 animate-bounce" style={{ animationDelay: '300ms' }} />
-            </div>
-
-            {/* Audio preload status indicator */}
-            {preferences.soundEnabled && audioStatus !== 'idle' && (
-              <div className="flex items-center justify-center gap-1.5 mt-6">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${
-                    audioStatus === 'loading'
-                      ? 'bg-amber-400/80 animate-pulse'
-                      : 'bg-emerald-400/80'
-                  }`}
-                />
-                <span className={`text-[10px] tracking-wide transition-colors duration-300 ${
-                  audioStatus === 'loading' ? 'text-white/30' : 'text-white/40'
-                }`}>
-                  {audioStatus === 'loading' ? 'Loading sounds' : audioStatus === 'error' ? 'Sound unavailable — your reveal will still work' : audioStatus === 'fallback' ? 'Using default sounds' : 'Sounds ready'}
-                </span>
-              </div>
+            {preferences.votingEnabled !== false && (
+              <TeamVoteWidget
+                votes={votes}
+                myVote={myVote}
+                babyCount={preferences.babyCount || 1}
+                onVote={handleCastVote}
+                submitting={votingBusy}
+                error={voteError}
+              />
             )}
 
-            {/* Host login prompt */}
-            <div className="mt-8 pt-6 border-t border-white/10">
-              <p className="text-white/40 text-sm mb-3">Are you the host?</p>
+            <div className="pt-5 border-t border-white/10">
+              <p className="text-white/45 text-xs mb-2">Are you the host?</p>
               <button
                 onClick={() => navigate(`/auth?mode=login&redirect=/reveal/${code}`)}
-                className="inline-flex items-center gap-2 text-purple-400 hover:text-purple-300 text-sm font-medium transition-colors"
+                className="inline-flex items-center gap-2 text-indigo-300 hover:text-indigo-200 text-sm font-semibold transition-colors"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
-                </svg>
                 Login to control the reveal
               </button>
             </div>
@@ -1107,16 +1344,15 @@ function RevealPage() {
   // Countdown
   if (step === 'countdown') {
     return (
-      <div className="min-h-viewport relative overflow-hidden flex items-center justify-center">
+      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center">
         <PreviewBadge isPreviewMode={isPreviewMode} />
-        <div className="absolute inset-0 bg-gradient-to-br from-purple-900 via-dark-800 to-dark-900" />
+        <div className="absolute inset-0 bg-gradient-to-br from-purple-950 via-[#0b1020] to-[#0b1020]" />
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-pink-500/20 rounded-full blur-3xl animate-pulse" />
           <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" />
         </div>
-
         <div className="relative z-10 text-center">
-          <div className="text-[12rem] md:text-[16rem] font-bold text-white animate-pulse drop-shadow-2xl">
+          <div className="text-[11rem] md:text-[15rem] font-display font-extrabold text-white animate-pulse drop-shadow-2xl tabular-nums">
             {count}
           </div>
         </div>
@@ -1124,527 +1360,167 @@ function RevealPage() {
     );
   }
 
-  // Opening animation - flying balloons
+  // Opening Animation (4 selectable styles!)
   if (step === 'opening') {
-    const { isBoy, colors, backgrounds, balloonPositions, particlePositions } = revealTheme;
-
+    const { outcome, colors, backgrounds, balloonPositions, particlePositions, revealStyle } = revealTheme;
     return (
-      <div className={`min-h-viewport w-full fixed inset-0 overflow-hidden bg-gradient-to-b ${backgrounds.opening}`}>
-        <PreviewBadge isPreviewMode={isPreviewMode} />
-
-        {/* Animated background particles */}
-        <div className="absolute inset-0 overflow-hidden">
-          {particlePositions.map((pos, i) => (
-            <motion.div
-              key={`particle-${i}`}
-              className={`absolute w-2 h-2 rounded-full ${isBoy ? 'bg-blue-200' : 'bg-pink-200'}`}
-              style={{
-                left: pos.left,
-                top: pos.top,
-              }}
-              animate={{
-                opacity: [0.2, 0.8, 0.2],
-                scale: [1, 1.5, 1],
-              }}
-              transition={{
-                duration: pos.duration,
-                repeat: Infinity,
-                delay: pos.delay,
-              }}
-            />
-          ))}
-        </div>
-
-        {/* Flying balloons */}
-        {balloonPositions.map((pos, i) => (
-          <motion.div
-            key={i}
-            className="absolute"
-            style={{
-              left: pos.left,
-              bottom: `-${pos.size * 1.5}px`,
-              zIndex: Math.floor(pos.size / 20),
-            }}
-            initial={{ y: 0, opacity: 0, scale: 0.5 }}
-            animate={{
-              y: '-120vh',
-              opacity: [0, 1, 1, 1, 0.8],
-              scale: 1,
-            }}
-            transition={{
-              duration: pos.speed,
-              delay: pos.delay,
-              ease: [0.25, 0.46, 0.45, 0.94],
-              opacity: { duration: pos.speed, times: [0, 0.1, 0.5, 0.9, 1] },
-              scale: { duration: 0.3, delay: pos.delay },
-            }}
-          >
-            <motion.div
-              animate={{
-                x: [0, pos.wobble, -pos.wobble, pos.wobble * 0.5, 0],
-                rotate: [0, pos.rotate, -pos.rotate, pos.rotate * 0.5, 0],
-              }}
-              transition={{
-                duration: pos.speed,
-                delay: pos.delay,
-                ease: 'easeInOut',
-              }}
-              style={{ transformOrigin: 'center bottom' }}
-            >
-              <motion.div
-                animate={{ scale: [1, 1.03, 1, 0.98, 1] }}
-                transition={{
-                  duration: 0.8,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                }}
-              >
-                <svg
-                  width={pos.size}
-                  height={pos.size * 1.4}
-                  viewBox="0 0 80 110"
-                  className="sm:drop-shadow-[0_4px_12px_rgba(0,0,0,0.3)]"
-                >
-                  <defs>
-                    <radialGradient id={`grad-${i}`} cx="35%" cy="30%" r="60%">
-                      <stop offset="0%" stopColor="white" stopOpacity="0.6" />
-                      <stop offset="40%" stopColor={colors[pos.colorIndex]} stopOpacity="1" />
-                      <stop offset="100%" stopColor={colors[pos.colorIndex]} stopOpacity="0.9" />
-                    </radialGradient>
-                    <linearGradient id={`shine-${i}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="white" stopOpacity="0.5" />
-                      <stop offset="50%" stopColor="white" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  {/* Balloon body */}
-                  <ellipse cx="40" cy="38" rx="34" ry="38" fill={`url(#grad-${i})`} />
-                  {/* Shine highlight */}
-                  <ellipse cx="28" cy="26" rx="12" ry="16" fill={`url(#shine-${i})`} />
-                  {/* Small highlight dot */}
-                  <ellipse cx="24" cy="22" rx="4" ry="5" fill="white" opacity="0.7" />
-                  {/* Balloon knot */}
-                  <path d="M36,74 Q40,78 44,74 L42,76 Q40,80 38,76 Z" fill={colors[pos.colorIndex]} />
-                  {/* Curvy string - static: per-frame path morphing forces a
-                      full re-raster of the filtered SVG on every frame */}
-                  <path
-                    d="M40,78 Q44,88 38,98 Q34,108 40,118"
-                    stroke={colors[pos.colorIndex]}
-                    strokeWidth="1.5"
-                    fill="none"
-                    opacity="0.6"
-                  />
-                </svg>
-              </motion.div>
-            </motion.div>
-          </motion.div>
-        ))}
-
-        {/* Center glow burst */}
-        <motion.div
-          className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full ${
-            isBoy ? 'bg-blue-300/40' : 'bg-pink-300/40'
-          }`}
-          style={{ filter: 'blur(60px)' }}
-          initial={{ scale: 0, opacity: 0 }}
-          animate={{ scale: [0, 2.5, 2], opacity: [0, 0.8, 0.6] }}
-          transition={{ duration: 1, ease: 'easeOut' }}
-        />
-
-        {/* Secondary glow rings */}
-        <motion.div
-          className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 rounded-full border-4 ${
-            isBoy ? 'border-blue-200/30' : 'border-pink-200/30'
-          }`}
-          initial={{ scale: 0, opacity: 0 }}
-          animate={{ scale: [0, 3], opacity: [0.8, 0] }}
-          transition={{ duration: 1.2, ease: 'easeOut' }}
-        />
-        <motion.div
-          className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 rounded-full border-2 ${
-            isBoy ? 'border-blue-100/40' : 'border-pink-100/40'
-          }`}
-          initial={{ scale: 0, opacity: 0 }}
-          animate={{ scale: [0, 4], opacity: [0.6, 0] }}
-          transition={{ duration: 1.4, delay: 0.1, ease: 'easeOut' }}
-        />
-      </div>
+      <RevealOpeningStage
+        style={revealStyle}
+        outcome={outcome}
+        colors={colors}
+        openingBg={backgrounds.opening}
+        balloonPositions={balloonPositions}
+        particlePositions={particlePositions}
+        badge={<PreviewBadge isPreviewMode={isPreviewMode} />}
+      />
     );
   }
 
-  // Final reveal
+  // Final Reveal Celebration
   if (step === 'reveal') {
-    const { isBoy, backgrounds, displayValues, intensity } = revealTheme;
-    const isSynced = preferences.syncedReveal && !isPreviewMode;
-    // Decorative infinite animations run on the JS thread; scale their
-    // count with the (device-adjusted) intensity so old phones spend
-    // their budget on the confetti, not the garnish
-    const sparkleCount = intensity.decorSparkles ?? 12;
-    const orbCount = intensity.decorOrbs ?? 4;
+    const { isBoy, outcome, backgrounds, displayValues } = revealTheme;
+    const isLiveRoom = (preferences.revealMode === 'synced' || preferences.revealMode === 'scheduled') && !isPreviewMode;
+    const winningVotes = votes?.[outcome] || 0;
+    const winningPct = votes?.total > 0 ? Math.round((winningVotes / votes.total) * 100) : null;
+    const guessedRight = myVote && myVote === outcome;
 
     return (
-      <div className={`min-h-viewport relative overflow-hidden flex items-center justify-center px-4 bg-gradient-to-br ${backgrounds.main}`}>
+      <div
+        className={`min-h-viewport reveal-stage relative overflow-hidden flex flex-col items-center justify-center px-4 py-16 bg-gradient-to-br ${backgrounds.main}`}
+      >
         <PreviewBadge isPreviewMode={isPreviewMode} />
-
-        {/* Heart reactions for synced mode */}
-        <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isSynced} />
+        <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isLiveRoom} />
 
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className={`absolute top-20 left-10 w-72 h-72 ${backgrounds.glow} rounded-full blur-3xl animate-pulse`} />
           <div className={`absolute bottom-20 right-10 w-96 h-96 ${backgrounds.glow} rounded-full blur-3xl animate-pulse`} />
-          <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-[600px] h-[600px] ${backgrounds.glow} rounded-full blur-3xl`} style={{ opacity: 0.5 }} />
         </div>
 
-        <div className="relative z-10 text-center">
-          <p className="text-2xl md:text-3xl font-medium mb-8 animate-float-up text-white/80">
-            {displayValues.babyCount === 1 ? "It's a" : `It's ${displayValues.babyCount === 2 ? 'Twin' : 'Triplet'}`}
+        <div className="relative z-10 text-center max-w-2xl w-full">
+          {displayValues.eventTitle && (
+            <p className="inline-block rounded-full bg-white/15 border border-white/20 px-4 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-white/90 mb-5">
+              {displayValues.eventTitle}
+            </p>
+          )}
+
+          <p className="text-2xl md:text-3xl font-semibold mb-6 animate-float-up text-white/85">
+            {displayValues.eyebrow}
           </p>
 
-          {/* Main emoji with sparkles */}
-          <div className="relative mb-6">
-            {/* Sparkle particles around emoji */}
-            {[...Array(sparkleCount)].map((_, i) => {
-              const positions = [
-                { top: '5%', left: '15%' },
-                { top: '0%', left: '50%' },
-                { top: '5%', right: '15%' },
-                { top: '25%', left: '0%' },
-                { top: '25%', right: '0%' },
-                { top: '50%', left: '-5%' },
-                { top: '50%', right: '-5%' },
-                { top: '75%', left: '5%' },
-                { top: '75%', right: '5%' },
-                { bottom: '5%', left: '20%' },
-                { bottom: '0%', left: '50%' },
-                { bottom: '5%', right: '20%' },
-              ];
-              const delays = [0.3, 0.5, 0.4, 0.7, 0.6, 0.9, 0.8, 1.1, 1.0, 1.3, 1.2, 1.4];
-              const sizes = [8, 10, 7, 6, 7, 9, 8, 6, 7, 8, 9, 7];
-              return (
-                <motion.div
-                  key={`emoji-sparkle-${i}`}
-                  className="absolute pointer-events-none z-10"
-                  style={positions[i]}
-                  initial={{ opacity: 0, scale: 0 }}
-                  animate={{
-                    opacity: [0, 1, 1, 0],
-                    scale: [0, 1, 1, 0],
-                    rotate: [0, 180],
-                  }}
-                  transition={{
-                    duration: 0.8,
-                    delay: delays[i],
-                    repeat: Infinity,
-                    repeatDelay: 2.5 + (i % 4) * 0.4,
-                    ease: 'easeOut',
-                  }}
-                >
-                  <svg width={sizes[i] * 2} height={sizes[i] * 2} viewBox="0 0 24 24" className={isBoy ? 'text-blue-200' : 'text-pink-200'}>
-                    <path
-                      fill="currentColor"
-                      d="M12 0L14 10L24 12L14 14L12 24L10 14L0 12L10 10L12 0Z"
-                    />
-                  </svg>
-                </motion.div>
-              );
-            })}
-
-            {/* Emoji container - CSS burst animation runs on the compositor,
-                so the emoji pops in instantly even while confetti keeps the
-                main thread busy (a JS spring here appeared seconds late on
-                slower phones) */}
-            <div className={`flex justify-center ${displayValues.babyCount > 1 ? 'gap-2 md:gap-4' : ''}`}>
-              {Array.from({ length: displayValues.babyCount }).map((_, i) => (
-                <span
-                  key={i}
-                  className={`animate-burst-in inline-block ${displayValues.babyCount > 1 ? 'text-7xl md:text-9xl' : 'text-9xl md:text-[12rem]'}`}
-                  style={{ animationDelay: `${i * 0.1}s`, animationFillMode: 'both' }}
-                >
-                  {displayValues.emoji}
-                </span>
-              ))}
-            </div>
+          {/* Sequential Baby Emojis (supports single, twins, mixed twins/triplets!) */}
+          <div className={`flex justify-center flex-wrap mb-6 ${displayValues.babyCount > 1 ? 'gap-3 md:gap-5' : ''}`}>
+            {displayValues.emojis.map((em, i) => (
+              <span
+                key={i}
+                className={`animate-burst-in inline-block ${
+                  displayValues.babyCount === 1
+                    ? 'text-9xl md:text-[12rem]'
+                    : displayValues.babyCount === 2
+                      ? 'text-8xl md:text-[10rem]'
+                      : 'text-7xl md:text-9xl'
+                }`}
+                style={{ animationDelay: `${i * 0.14}s`, animationFillMode: 'both' }}
+              >
+                {em}
+              </span>
+            ))}
           </div>
 
-          <h1 className="text-6xl md:text-8xl font-bold mb-8 text-shadow-lg animate-float-up text-white"
-              style={{ animationDelay: '0.2s' }}>
-            {displayValues.babyCount === 1 ? displayValues.genderText : displayValues.genderTextPlural}!
+          <h1
+            className={`${
+              displayValues.headline.length > 10 ? 'text-4xl sm:text-6xl md:text-7xl' : 'text-6xl md:text-8xl'
+            } font-extrabold mb-6 text-shadow-lg animate-float-up text-white`}
+            style={{ animationDelay: '0.2s' }}
+          >
+            {displayValues.headline}
           </h1>
 
-          {/* Celebration divider - premium animation with sparkles */}
-          <div className="flex items-center justify-center gap-2 mb-8 relative">
-            {/* Left side - flowing orbs emanating outward */}
-            <div className="flex items-center gap-1.5">
-              {[...Array(orbCount)].map((_, i) => {
-                const sizes = [3, 4, 5, 6]; // Grow towards center
-                const opacity = 0.8; // Consistent opacity
-                const delays = [0.9, 0.75, 0.6, 0.45]; // Appear from center outward
-                const idx = 3 - i; // Reverse index for left side
-                return (
-                  <motion.div
-                    key={`left-orb-${i}`}
-                    className="relative"
-                    initial={{ opacity: 0, scale: 0 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{
-                      duration: 0.4,
-                      delay: delays[idx],
-                      type: 'spring',
-                      stiffness: 300,
-                      damping: 15,
-                    }}
-                  >
-                    {/* Outer glow */}
-                    <motion.div
-                      className={`absolute inset-0 rounded-full blur-sm ${isBoy ? 'bg-blue-400' : 'bg-pink-400'}`}
-                      style={{ opacity: opacity * 0.5 }}
-                      animate={{
-                        scale: [1, 1.5, 1],
-                        opacity: [opacity * 0.3, opacity * 0.6, opacity * 0.3],
-                      }}
-                      transition={{
-                        duration: 2 + idx * 0.3,
-                        delay: 1.2 + idx * 0.15,
-                        repeat: Infinity,
-                        ease: 'easeInOut',
-                      }}
-                    />
-                    {/* Core orb */}
-                    <motion.div
-                      className={`rounded-full ${isBoy ? 'bg-blue-300' : 'bg-pink-300'}`}
-                      style={{
-                        width: sizes[idx] * 2,
-                        height: sizes[idx] * 2,
-                        opacity: opacity,
-                      }}
-                      animate={{
-                        scale: [1, 1.15, 1],
-                      }}
-                      transition={{
-                        duration: 2.5 + idx * 0.2,
-                        delay: 1.3 + idx * 0.1,
-                        repeat: Infinity,
-                        ease: 'easeInOut',
-                      }}
-                    />
-                  </motion.div>
-                );
-              })}
-            </div>
-
-            {/* Hearts container with sparkles */}
-            <div className="relative flex items-center gap-3 px-2">
-              {/* Sparkle particles - positioned around hearts */}
-              {[...Array(Math.min(8, sparkleCount))].map((_, i) => {
-                const positions = [
-                  { top: '-8px', left: '10%' },
-                  { top: '-4px', right: '15%' },
-                  { bottom: '-6px', left: '25%' },
-                  { top: '50%', left: '-8px' },
-                  { top: '50%', right: '-8px' },
-                  { bottom: '-8px', right: '20%' },
-                  { top: '-10px', left: '50%' },
-                  { bottom: '-10px', left: '45%' },
-                ];
-                const delays = [1.5, 2.1, 1.8, 2.4, 2.7, 1.9, 2.2, 2.5];
-                const sizes = [4, 3, 5, 3, 4, 3, 4, 3];
-                return (
-                  <motion.div
-                    key={`sparkle-${i}`}
-                    className="absolute pointer-events-none"
-                    style={positions[i]}
-                    initial={{ opacity: 0, scale: 0 }}
-                    animate={{
-                      opacity: [0, 1, 1, 0],
-                      scale: [0, 1, 1, 0],
-                      rotate: [0, 180],
-                    }}
-                    transition={{
-                      duration: 0.7,
-                      delay: delays[i],
-                      repeat: Infinity,
-                      repeatDelay: 2 + (i % 3) * 0.5,
-                      ease: 'easeOut',
-                    }}
-                  >
-                    {/* 4-point star sparkle */}
-                    <svg width={sizes[i] * 2} height={sizes[i] * 2} viewBox="0 0 24 24" className={isBoy ? 'text-blue-200' : 'text-pink-200'}>
-                      <path
-                        fill="currentColor"
-                        d="M12 0L14 10L24 12L14 14L12 24L10 14L0 12L10 10L12 0Z"
-                      />
-                    </svg>
-                  </motion.div>
-                );
-              })}
-
-              {/* Hearts with wave float animation */}
-              {displayValues.celebrationEmojis.map((emoji, i) => (
-                <motion.div
-                  key={i}
-                  className="relative"
-                  initial={{ opacity: 0, scale: 0, y: 30, rotate: -20 }}
-                  animate={{
-                    opacity: 1,
-                    scale: 1,
-                    y: 0,
-                    rotate: 0,
-                  }}
-                  transition={{
-                    duration: 0.6,
-                    delay: 0.5 + i * 0.1,
-                    type: 'spring',
-                    stiffness: 260,
-                    damping: 15,
-                  }}
-                >
-                  {/* Outer glow ring */}
-                  <motion.div
-                    className={`absolute -inset-2 rounded-full blur-xl ${isBoy ? 'bg-blue-400/20' : 'bg-pink-400/20'}`}
-                    animate={{
-                      scale: [1, 1.5, 1],
-                      opacity: [0.2, 0.4, 0.2],
-                    }}
-                    transition={{
-                      duration: 3,
-                      delay: 1.2 + i * 0.4,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                    }}
-                  />
-                  {/* Inner glow */}
-                  <motion.div
-                    className={`absolute -inset-1 rounded-full blur-md ${isBoy ? 'bg-blue-300/30' : 'bg-pink-300/30'}`}
-                    animate={{
-                      scale: [1, 1.3, 1],
-                      opacity: [0.3, 0.5, 0.3],
-                    }}
-                    transition={{
-                      duration: 2.5,
-                      delay: 1 + i * 0.3,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                    }}
-                  />
-                  {/* Heart with coordinated wave motion */}
-                  <motion.span
-                    className="relative text-2xl md:text-3xl block"
-                    animate={{
-                      y: [0, -6, 0, -3, 0],
-                      scale: [1, 1.1, 1, 1.05, 1],
-                      rotate: [0, 3, 0, -2, 0],
-                    }}
-                    transition={{
-                      duration: 4,
-                      delay: 1.2 + i * 0.25,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                    }}
-                  >
-                    {emoji}
-                  </motion.span>
-                </motion.div>
-              ))}
-            </div>
-
-            {/* Right side - flowing orbs emanating outward (mirrored: small to big) */}
-            <div className="flex items-center gap-1.5">
-              {[...Array(orbCount)].map((_, i) => {
-                const sizes = [3, 4, 5, 6]; // Grow away from center (mirrored)
-                const opacity = 0.8; // Consistent opacity
-                const delays = [0.45, 0.6, 0.75, 0.9]; // Appear from center outward
-                return (
-                  <motion.div
-                    key={`right-orb-${i}`}
-                    className="relative"
-                    initial={{ opacity: 0, scale: 0 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{
-                      duration: 0.4,
-                      delay: delays[i],
-                      type: 'spring',
-                      stiffness: 300,
-                      damping: 15,
-                    }}
-                  >
-                    {/* Outer glow */}
-                    <motion.div
-                      className={`absolute inset-0 rounded-full blur-sm ${isBoy ? 'bg-blue-400' : 'bg-pink-400'}`}
-                      style={{ opacity: opacity * 0.5 }}
-                      animate={{
-                        scale: [1, 1.5, 1],
-                        opacity: [opacity * 0.3, opacity * 0.6, opacity * 0.3],
-                      }}
-                      transition={{
-                        duration: 2 + i * 0.3,
-                        delay: 1.2 + i * 0.15,
-                        repeat: Infinity,
-                        ease: 'easeInOut',
-                      }}
-                    />
-                    {/* Core orb */}
-                    <motion.div
-                      className={`rounded-full ${isBoy ? 'bg-blue-300' : 'bg-pink-300'}`}
-                      style={{
-                        width: sizes[i] * 2,
-                        height: sizes[i] * 2,
-                        opacity: opacity,
-                      }}
-                      animate={{
-                        scale: [1, 1.15, 1],
-                      }}
-                      transition={{
-                        duration: 2.5 + i * 0.2,
-                        delay: 1.3 + i * 0.1,
-                        repeat: Infinity,
-                        ease: 'easeInOut',
-                      }}
-                    />
-                  </motion.div>
-                );
-              })}
-            </div>
+          {/* Heart trio */}
+          <div className="flex items-center justify-center gap-3 mb-6">
+            {displayValues.celebrationEmojis.map((emoji, i) => (
+              <span key={i} className="text-3xl">
+                {emoji}
+              </span>
+            ))}
           </div>
 
-          <p className="text-3xl md:text-4xl font-script mb-12 animate-float-up text-white/90"
-             style={{ animationDelay: '0.4s' }}>
+          <p
+            className="text-3xl md:text-4xl font-script mb-8 animate-float-up text-white/95"
+            style={{ animationDelay: '0.35s' }}
+          >
             {displayValues.customMessage}
           </p>
 
-          {/* Confetti Button */}
-          <button
-            className={`relative group py-3 px-6 rounded-full font-medium text-base text-white transition-all duration-300 hover:scale-105 active:scale-98 ${
-              isBoy
-                ? 'bg-gradient-to-r from-blue-500/30 via-blue-400/40 to-blue-500/30 border border-blue-300/30 shadow-lg shadow-blue-500/20 hover:shadow-blue-500/40 hover:border-blue-300/50'
-                : 'bg-gradient-to-r from-pink-500/30 via-pink-400/40 to-pink-500/30 border border-pink-300/30 shadow-lg shadow-pink-500/20 hover:shadow-pink-500/40 hover:border-pink-300/50'
-            }`}
-            onClick={() => triggerConfetti(gender, false)}
-          >
-            <span className="flex items-center gap-2">
-              {/* Sparkles SVG icon */}
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 0L14.59 8.41L23 11L14.59 13.59L12 22L9.41 13.59L1 11L9.41 8.41L12 0Z" />
-                <path d="M5 2L5.88 4.12L8 5L5.88 5.88L5 8L4.12 5.88L2 5L4.12 4.12L5 2Z" opacity="0.6" />
-                <path d="M19 16L19.88 18.12L22 19L19.88 19.88L19 22L18.12 19.88L16 19L18.12 18.12L19 16Z" opacity="0.6" />
-              </svg>
-              More Confetti!
-            </span>
-          </button>
+          {/* Poll Winner Celebration Banner */}
+          {winningPct !== null && (
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-black/25 border border-white/15 px-4 py-2.5 mb-8 text-xs sm:text-sm text-white/90">
+              {guessedRight && <span className="font-bold text-amber-300">🏆 You called it!</span>}
+              <span>
+                <strong>{winningPct}%</strong> of guests guessed right ({votes.total}{' '}
+                {votes.total === 1 ? 'vote' : 'votes'})
+              </span>
+            </div>
+          )}
+
+          {/* Action Buttons: More Confetti · Save Keepsake Card · Replay */}
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              className={`py-3 px-6 rounded-full font-semibold text-sm sm:text-base text-white transition-all hover:scale-105 ${
+                isBoy
+                  ? 'bg-blue-500/35 hover:bg-blue-500/50 border border-blue-200/40'
+                  : 'bg-pink-500/35 hover:bg-pink-500/50 border border-pink-200/40'
+              }`}
+              onClick={() => triggerConfetti(outcome, false)}
+            >
+              ✨ More Confetti!
+            </button>
+
+            <button
+              type="button"
+              disabled={savingCard}
+              onClick={handleSaveKeepsake}
+              className="py-3 px-6 rounded-full font-semibold text-sm sm:text-base bg-white text-slate-900 hover:bg-slate-100 shadow-lg transition-all hover:scale-105 disabled:opacity-60"
+            >
+              {savingCard ? 'Creating card…' : '🖼️ Save Keepsake Card'}
+            </button>
+
+            <button
+              type="button"
+              onClick={replayReveal}
+              className="py-3 px-5 rounded-full font-semibold text-sm sm:text-base bg-white/15 hover:bg-white/25 text-white border border-white/25 transition-all"
+            >
+              ↺ Replay
+            </button>
+          </div>
+
+          {cardNotice && (
+            <p role="status" className="text-xs text-white/80 mt-3">
+              {cardNotice}
+            </p>
+          )}
+
+          {/* Organic Viral Footer CTA for Guests */}
+          {!isPreviewMode && (
+            <div className="mt-12">
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1.5 rounded-full bg-black/25 hover:bg-black/35 border border-white/15 px-4 py-2 text-xs text-white/75 hover:text-white transition-colors"
+              >
+                Hosted free on <strong className="text-white">babyreveal.party</strong> · Create your own reveal →
+              </Link>
+            </div>
+          )}
         </div>
 
-        {/* Live viewer count - fixed bottom left (matching heart button style on right) */}
-        {isSynced && viewerCount > 1 && (
-          <div className="fixed left-8 z-40" style={{ bottom: 'max(2rem, calc(env(safe-area-inset-bottom) + 0.75rem))' }}>
-            <div className="relative w-14 h-14 bg-white/15 sm:bg-white/10 sm:backdrop-blur-md border border-white/20 rounded-full flex flex-col items-center justify-center shadow-lg shadow-black/10">
-              {/* Subtle green glow ring */}
-              <div className="absolute inset-0 rounded-full border border-green-400/30" />
-
-              {/* Count number */}
-              <span className="text-white font-bold text-xl leading-none">{viewerCount}</span>
-
-              {/* Live indicator with inline dot */}
+        {/* Live Viewer Badge */}
+        {isLiveRoom && viewerCount > 1 && (
+          <div className="fixed left-6 z-40" style={{ bottom: 'max(2rem, calc(env(safe-area-inset-bottom) + 0.75rem))' }}>
+            <div className="relative w-14 h-14 bg-white/15 backdrop-blur-md border border-white/20 rounded-full flex flex-col items-center justify-center shadow-lg">
+              <span className="text-white font-bold text-lg leading-none tabular-nums">{viewerCount}</span>
               <div className="flex items-center gap-1 mt-0.5">
-                <div className="w-1.5 h-1.5 rounded-full bg-green-400" />
-                <span className="text-green-400/80 text-[8px] font-semibold tracking-wide">LIVE</span>
+                <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span className="text-emerald-300 text-[8px] font-semibold tracking-wide">LIVE</span>
               </div>
             </div>
           </div>

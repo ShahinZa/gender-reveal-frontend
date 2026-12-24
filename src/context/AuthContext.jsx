@@ -1,11 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService, genderService } from '../api';
 
-/**
- * Auth Context
- * Provides authentication state and methods throughout the app
- * Single Responsibility: Auth state management
- */
 const AuthContext = createContext(null);
 
 export const useAuth = () => {
@@ -22,9 +17,6 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState('');
 
-  /**
-   * Fetch current user and status
-   */
   const fetchUser = useCallback(async () => {
     setAuthError('');
     try {
@@ -34,7 +26,7 @@ export const AuthProvider = ({ children }) => {
       return data;
     } catch (error) {
       if (error.status === 401) {
-        authService.logout();
+        await authService.logout(false);
         setUser(null);
         setStatus(null);
       } else {
@@ -44,16 +36,13 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  /**
-   * Initialize auth state on mount
-   */
   useEffect(() => {
     const initAuth = async () => {
       if (authService.isAuthenticated()) {
         try {
           await fetchUser();
         } catch {
-          // Ignore - user will be logged out
+          // Handled in fetchUser
         }
       }
       setLoading(false);
@@ -62,9 +51,6 @@ export const AuthProvider = ({ children }) => {
     initAuth();
   }, [fetchUser]);
 
-  /**
-   * Register new user
-   */
   const register = async (email, password) => {
     const data = await authService.register(email, password);
     setUser(data.user);
@@ -72,31 +58,42 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
-  /**
-   * Login user
-   */
   const login = async (email, password) => {
     const data = await authService.login(email, password);
     setUser(data.user);
-    // Fetch full status
     const statusData = await genderService.getMyStatus().catch(() => null);
     setStatus(statusData);
     return data;
   };
 
-  /**
-   * Logout user
-   */
-  const logout = () => {
-    authService.logout();
+  const logout = async (allDevices = false) => {
+    await authService.logout(allDevices);
     setUser(null);
     setStatus(null);
     setAuthError('');
   };
 
-  /**
-   * Refresh status
-   */
+  const changePassword = async (currentPassword, newPassword) => {
+    const data = await authService.changePassword(currentPassword, newPassword);
+    if (data.user) setUser(data.user);
+    return data;
+  };
+
+  const deleteAccount = async password => {
+    await authService.deleteAccount(password);
+    setUser(null);
+    setStatus(null);
+    setAuthError('');
+  };
+
+  const regenerateCodes = async () => {
+    const data = await authService.regenerateCodes();
+    if (data.doctorCode && data.revealCode) {
+      setUser(prev => (prev ? { ...prev, doctorCode: data.doctorCode, revealCode: data.revealCode } : prev));
+    }
+    return data;
+  };
+
   const refreshStatus = async () => {
     if (user) {
       const statusData = await genderService.getMyStatus();
@@ -109,19 +106,27 @@ export const AuthProvider = ({ children }) => {
     status,
     loading,
     authError,
-    retryAuth: async () => { setLoading(true); try { await fetchUser(); } catch { /* Expose authError in the UI. */ } finally { setLoading(false); } },
+    retryAuth: async () => {
+      setLoading(true);
+      try {
+        await fetchUser();
+      } catch {
+        // Expose authError in UI
+      } finally {
+        setLoading(false);
+      }
+    },
     isAuthenticated: !!user,
     register,
     login,
     logout,
+    changePassword,
+    deleteAccount,
+    regenerateCodes,
     refreshStatus,
   };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export default AuthContext;

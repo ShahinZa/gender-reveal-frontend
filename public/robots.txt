@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /secret/
+Disallow: /reveal/
+Disallow: /dashboard
+
+Sitemap: https://babyreveal.party/sitemap.xml

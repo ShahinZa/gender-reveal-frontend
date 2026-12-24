@@ -1,46 +1,36 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import BrandLogo from './BrandLogo';
 
-/**
- * Shared site footer (used on Home, Dashboard, etc.).
- */
 const Footer = () => {
-  const navigate = useNavigate();
-
   return (
-    <footer className="px-6 py-8 border-t border-white/5">
-      <div className="max-w-2xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-        <span className="text-white/25 text-xs">Made with ❤️ in Canada</span>
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => navigate('/about')}
-            className="text-white/25 hover:text-white/50 text-xs transition-colors"
-          >
+    <footer className="border-t border-slate-200/80 bg-white">
+      <div className="max-w-6xl mx-auto px-5 sm:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <BrandLogo size="sm" />
+          <span className="text-slate-400 text-xs">· Made with ❤️ in Canada</span>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-medium text-slate-500">
+          <Link to="/about" className="hover:text-slate-900 transition-colors">
             About Us
-          </button>
-          <button
-            onClick={() => navigate('/privacy')}
-            className="text-white/25 hover:text-white/50 text-xs transition-colors"
-          >
+          </Link>
+          <Link to="/privacy" className="hover:text-slate-900 transition-colors">
             Privacy
-          </button>
-          <button
-            onClick={() => navigate('/disclaimer')}
-            className="text-white/25 hover:text-white/50 text-xs transition-colors"
-          >
+          </Link>
+          <Link to="/disclaimer" className="hover:text-slate-900 transition-colors">
             Terms
-          </button>
+          </Link>
           <a
             href="https://buymeacoffee.com/babyreveal.party"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-white/25 hover:text-amber-300/80 text-xs transition-colors inline-flex items-center gap-1"
+            className="hover:text-amber-700 transition-colors inline-flex items-center gap-1"
           >
             <span aria-hidden="true">☕</span>
             Support us
           </a>
         </div>
-        <span className="text-white/25 text-xs">
+        <span className="text-slate-400 text-xs">
           &copy; {new Date().getFullYear()} babyreveal.party
         </span>
       </div>

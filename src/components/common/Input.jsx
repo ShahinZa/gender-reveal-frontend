@@ -1,17 +1,11 @@
 import React, { useState, useId } from 'react';
 
-/**
- * Accessible text/password input.
- * - Password fields get a built-in show/hide toggle.
- * - Supports `hint` (helper text) and `error` (validation message).
- * - Label is associated to the input via a generated id, and messages are
- *   wired up with aria-describedby / aria-invalid for screen readers.
- */
 const Input = ({
   label,
   error,
   hint,
   type = 'text',
+  surface = 'light',
   className = '',
   id,
   ...props
@@ -21,16 +15,16 @@ const Input = ({
   const isPassword = type === 'password';
   const [showPassword, setShowPassword] = useState(false);
   const resolvedType = isPassword ? (showPassword ? 'text' : 'password') : type;
-  const describedBy = error
-    ? `${inputId}-error`
-    : hint
-      ? `${inputId}-hint`
-      : undefined;
+  const describedBy = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined;
+  const isDark = surface === 'dark';
 
   return (
-    <div className={`mb-3 ${className}`}>
+    <div className={`mb-4 ${className}`}>
       {label && (
-        <label htmlFor={inputId} className="block text-white/60 text-sm font-medium mb-1.5">
+        <label
+          htmlFor={inputId}
+          className={`block text-sm font-medium mb-1.5 ${isDark ? 'text-white/75' : 'text-slate-700'}`}
+        >
           {label}
         </label>
       )}
@@ -41,26 +35,29 @@ const Input = ({
           type={resolvedType}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={describedBy}
-          className={`
-            w-full bg-white/5 border rounded-xl px-4 py-3 text-white
-            placeholder-white/30 transition-colors duration-150
-            focus:bg-white/[0.08] focus:outline-none focus:ring-1
-            ${isPassword ? 'pr-11' : ''}
-            ${error
-              ? 'border-red-400/50 focus:border-red-400/70 focus:ring-red-400/25'
-              : 'border-white/10 focus:border-white/30 focus:ring-white/15'
-            }
-          `}
+          className={`w-full border rounded-xl px-4 py-3 transition-colors duration-150 focus:outline-none focus:ring-2 ${
+            isPassword ? 'pr-12' : ''
+          } ${
+            isDark
+              ? error
+                ? 'bg-white/10 text-white placeholder-white/40 border-red-400/60 focus:border-red-400 focus:ring-red-400/25'
+                : 'bg-white/10 text-white placeholder-white/40 border-white/20 focus:border-white/40 focus:ring-white/20'
+              : error
+                ? 'bg-white text-slate-900 placeholder-slate-400 border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                : 'bg-white text-slate-900 placeholder-slate-400 border-slate-300 hover:border-slate-400 focus:border-indigo-500 focus:ring-indigo-500/20'
+          }`}
           {...props}
         />
 
         {isPassword && (
           <button
             type="button"
-            onClick={() => setShowPassword((s) => !s)}
+            onClick={() => setShowPassword(s => !s)}
             aria-label={showPassword ? 'Hide password' : 'Show password'}
             aria-pressed={showPassword}
-            className="absolute right-1 top-1/2 -translate-y-1/2 p-3 rounded-md text-white/60 hover:text-white transition-colors"
+            className={`absolute right-1 top-1/2 -translate-y-1/2 p-2.5 rounded-lg transition-colors ${
+              isDark ? 'text-white/60 hover:text-white' : 'text-slate-400 hover:text-slate-700'
+            }`}
           >
             {showPassword ? (
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -77,12 +74,12 @@ const Input = ({
       </div>
 
       {hint && !error && (
-        <p id={`${inputId}-hint`} className="text-white/55 text-xs mt-1.5">
+        <p id={`${inputId}-hint`} className={`text-xs mt-1.5 ${isDark ? 'text-white/55' : 'text-slate-500'}`}>
           {hint}
         </p>
       )}
       {error && (
-        <p id={`${inputId}-error`} role="alert" className="flex items-center gap-1.5 text-red-400 text-xs mt-1.5">
+        <p id={`${inputId}-error`} role="alert" className={`flex items-center gap-1.5 text-xs mt-1.5 ${isDark ? 'text-red-300' : 'text-red-600'}`}>
           <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
           </svg>
