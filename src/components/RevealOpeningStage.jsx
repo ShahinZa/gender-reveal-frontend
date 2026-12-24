@@ -23,7 +23,11 @@ const RevealOpeningStage = ({
   const isGirl = outcome === 'girl';
   const dotColor = isBoy ? 'bg-blue-200' : isGirl ? 'bg-pink-200' : 'bg-purple-200';
   const ringBorder = isBoy ? 'border-blue-200/40' : isGirl ? 'border-pink-200/40' : 'border-purple-200/40';
-  const glowBg = isBoy ? 'bg-blue-300/40' : isGirl ? 'bg-pink-300/40' : 'bg-purple-300/40';
+  const radialGlow = isBoy
+    ? 'radial-gradient(circle, rgba(147,197,253,0.65) 0%, rgba(59,130,246,0.22) 48%, transparent 72%)'
+    : isGirl
+      ? 'radial-gradient(circle, rgba(249,168,212,0.65) 0%, rgba(236,72,153,0.22) 48%, transparent 72%)'
+      : 'radial-gradient(circle, rgba(216,180,254,0.65) 0%, rgba(168,85,247,0.22) 48%, transparent 72%)';
 
   if (style === 'pop') {
     const shards = Array.from({ length: 16 }, (_, i) => {
@@ -49,8 +53,8 @@ const RevealOpeningStage = ({
           transition={{ duration: 1.15, times: [0, 0.45, 0.72, 1], ease: 'easeOut' }}
         />
         <motion.div
-          className={`absolute w-72 h-72 rounded-full ${glowBg}`}
-          style={{ filter: 'blur(70px)' }}
+          className="absolute w-96 h-96 rounded-full pointer-events-none"
+          style={{ background: radialGlow, willChange: 'transform, opacity' }}
           initial={{ scale: 0.3, opacity: 0 }}
           animate={{ scale: [0.3, 0.8, 3.2], opacity: [0, 0.3, 0.9] }}
           transition={{ duration: 1.1, times: [0, 0.45, 1], ease: 'easeOut' }}
@@ -112,8 +116,11 @@ const RevealOpeningStage = ({
         {badge}
         {/* Radiant backlight */}
         <motion.div
-          className="absolute w-96 h-96 rounded-full bg-white/30"
-          style={{ filter: 'blur(70px)' }}
+          className="absolute w-[28rem] h-[28rem] rounded-full pointer-events-none"
+          style={{
+            background: 'radial-gradient(circle, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.16) 48%, transparent 72%)',
+            willChange: 'transform, opacity',
+          }}
           initial={{ scale: 0.3, opacity: 0 }}
           animate={{ scale: [0.3, 2.6], opacity: [0.1, 0.85] }}
           transition={{ duration: 1.1, ease: 'easeOut' }}
@@ -202,8 +209,11 @@ const RevealOpeningStage = ({
           >
             {/* Flash core */}
             <motion.div
-              className="absolute -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full"
-              style={{ backgroundColor: b.color, filter: 'blur(8px)' }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full pointer-events-none"
+              style={{
+                background: `radial-gradient(circle, ${b.color} 0%, transparent 70%)`,
+                willChange: 'transform, opacity',
+              }}
               initial={{ scale: 0, opacity: 0 }}
               animate={{ scale: [0, 2.2 * b.scale, 0], opacity: [0, 1, 0] }}
               transition={{ duration: 0.7, delay: b.delay, ease: 'easeOut' }}
@@ -311,8 +321,8 @@ const RevealOpeningStage = ({
 
       {/* Center glow burst & rings */}
       <motion.div
-        className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full ${glowBg}`}
-        style={{ filter: 'blur(60px)' }}
+        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] rounded-full pointer-events-none"
+        style={{ background: radialGlow, willChange: 'transform, opacity' }}
         initial={{ scale: 0, opacity: 0 }}
         animate={{ scale: [0, 2.5, 2], opacity: [0, 0.8, 0.6] }}
         transition={{ duration: 1, ease: 'easeOut' }}

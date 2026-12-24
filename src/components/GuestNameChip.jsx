@@ -30,7 +30,7 @@ const GuestNameChip = ({ name = '', onSave }) => {
     return (
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-xs mx-auto flex items-center gap-1.5 rounded-full bg-white/[0.1] border border-white/20 pl-3.5 pr-1.5 py-1.5 backdrop-blur-xl animate-fade-in"
+        className="w-full max-w-xs mx-auto flex items-center gap-1.5 rounded-full bg-white/[0.12] sm:bg-white/[0.1] border border-white/20 pl-3.5 pr-1.5 py-1.5 sm:backdrop-blur-xl animate-fade-in"
       >
         <input
           type="text"
@@ -65,7 +65,7 @@ const GuestNameChip = ({ name = '', onSave }) => {
       <button
         type="button"
         onClick={openEditor}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors backdrop-blur-md ${
+        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors sm:backdrop-blur-md ${
           name
             ? 'bg-white/[0.09] border-white/20 text-white/90 hover:bg-white/15'
             : 'bg-white/[0.05] border-white/15 text-white/65 hover:text-white hover:bg-white/10 hover:border-white/25'

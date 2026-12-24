@@ -122,6 +122,11 @@ const saveGuestNameLocally = name => {
   }
 };
 
+const COSMIC_AURORA_STYLE = {
+  background:
+    'radial-gradient(circle at 18% 20%, rgba(236, 72, 153, 0.22), transparent 44%), radial-gradient(circle at 84% 82%, rgba(59, 130, 246, 0.22), transparent 46%)',
+};
+
 const RoomGuestsPills = ({ names }) => {
   if (!Array.isArray(names) || names.length === 0) return null;
   return (
@@ -129,7 +134,7 @@ const RoomGuestsPills = ({ names }) => {
       {names.slice(0, 5).map((name, idx) => (
         <span
           key={`${name}-${idx}`}
-          className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] border border-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/80 backdrop-blur-sm max-w-[130px] truncate"
+          className="inline-flex items-center gap-1 rounded-full bg-white/[0.09] border border-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/85 sm:backdrop-blur-sm max-w-[130px] truncate"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 shrink-0" aria-hidden="true" />
           <span className="truncate">{name}</span>
@@ -761,7 +766,7 @@ function RevealPage() {
       const elapsedSec = startedMs ? (serverMs - startedMs) / 1000 : Infinity;
 
       // If joining mid-live-countdown (within active countdown/opening window), sync live
-      if (data.revealStartedAt && data.gender && elapsedSec <= countdownDur + 2) {
+      if (data.revealStartedAt && data.gender && elapsedSec < countdownDur + 1.2) {
         const needsSound = userPrefs.soundEnabled && !isAudioUnlocked;
         if (needsSound) {
           stepRef.current = 'sound-gate';
@@ -1204,13 +1209,10 @@ function RevealPage() {
       <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-8 sm:py-12">
         <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={!isPreviewMode} />
 
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-16 left-10 w-80 h-80 bg-pink-500/20 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute bottom-16 right-10 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" />
-        </div>
+        <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" style={COSMIC_AURORA_STYLE} />
         <div className="stars" />
 
-        <div className="relative z-10 w-full max-w-md text-center space-y-5 pb-24 sm:pb-8">
+        <div className="relative z-10 w-full max-w-md text-center space-y-5 pb-20 sm:pb-8">
           {/* Layer 1: Calm Hero Header */}
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] border border-white/15 px-3 py-1 text-[11px] font-medium text-indigo-200">
@@ -1241,7 +1243,7 @@ function RevealPage() {
             ].map(([value, label], idx) => (
               <div
                 key={label}
-                className={`rounded-2xl border py-3.5 sm:py-5 px-1.5 backdrop-blur-md shadow-lg ${
+                className={`rounded-2xl border py-3.5 sm:py-5 px-1.5 sm:backdrop-blur-md shadow-lg ${
                   idx === 3
                     ? 'bg-indigo-500/20 border-indigo-400/35'
                     : 'bg-white/[0.07] border-white/15'
@@ -1296,7 +1298,7 @@ function RevealPage() {
             </div>
 
             {showCalMenu && (
-              <div className="inline-flex items-center justify-center gap-2 rounded-full bg-white/[0.08] border border-white/15 px-3 py-1.5 backdrop-blur-md animate-fade-in">
+              <div className="inline-flex items-center justify-center gap-2 rounded-full bg-white/[0.1] border border-white/15 px-3 py-1.5 sm:backdrop-blur-md animate-fade-in">
                 <a
                   href={buildGoogleCalendarUrl({
                     title: preferences.eventTitle,
@@ -1349,7 +1351,7 @@ function RevealPage() {
 
           {/* Layer 5: Minimal Private Host Strip */}
           {isHost ? (
-            <div className="rounded-2xl bg-amber-400/[0.07] border border-amber-300/20 px-4 py-3 backdrop-blur-md space-y-2.5">
+            <div className="rounded-2xl bg-amber-400/[0.08] border border-amber-300/20 px-4 py-3 sm:backdrop-blur-md space-y-2.5">
               <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-amber-200/95">
                 <ShieldCheckIcon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span>Host Controls · Only visible to you</span>
@@ -1393,14 +1395,11 @@ function RevealPage() {
         <PreviewBadge isPreviewMode={isPreviewMode} />
         <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isSynced} />
 
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 left-10 w-72 h-72 bg-pink-500/20 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute bottom-20 right-10 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
-        </div>
+        <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" style={COSMIC_AURORA_STYLE} />
         <div className="stars" />
 
         {showHostView ? (
-          <div className="relative z-10 text-center animate-fade-in max-w-md w-full space-y-6 pb-16 sm:pb-0">
+          <div className="relative z-10 text-center animate-fade-in max-w-md w-full space-y-6 pb-20 sm:pb-0">
             <div>
               {preferences.eventTitle && (
                 <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-indigo-200 mb-3">
@@ -1436,7 +1435,7 @@ function RevealPage() {
             {isSynced && (viewerCount > 1 || roomGuests.length > 0) && (
               <div className="space-y-2">
                 {viewerCount > 1 && (
-                  <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 backdrop-blur-md rounded-full px-4 py-1.5">
+                  <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 sm:backdrop-blur-md rounded-full px-4 py-1.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                     <span className="text-white/85 text-sm font-medium">
                       {viewerCount - 1} {viewerCount - 1 === 1 ? 'guest is' : 'guests are'} watching
@@ -1451,9 +1450,13 @@ function RevealPage() {
             <div className="relative py-1 flex items-center justify-center">
               <div
                 aria-hidden="true"
-                className="absolute w-44 h-44 rounded-full bg-gradient-to-tr from-indigo-500/25 via-amber-400/20 to-pink-500/25 blur-3xl animate-pulse"
+                className="absolute w-52 h-52 rounded-full pointer-events-none"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(251,191,36,0.22) 0%, rgba(129,140,248,0.16) 45%, transparent 72%)',
+                }}
               />
-              <div className="relative rounded-full p-4 bg-white/[0.04] border border-white/10 shadow-[0_0_50px_-10px_rgba(129,140,248,0.45)] animate-float">
+              <div className="relative rounded-full p-4 bg-white/[0.05] border border-white/10 shadow-[0_0_40px_-10px_rgba(129,140,248,0.4)] animate-float">
                 <GiftBoxIllustration className="w-28 h-28 sm:w-32 sm:h-32" />
               </div>
             </div>
@@ -1592,12 +1595,9 @@ function RevealPage() {
       <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center">
         <PreviewBadge isPreviewMode={isPreviewMode} />
         <div className="absolute inset-0 bg-gradient-to-br from-purple-950 via-[#0b1020] to-[#0b1020]" />
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-pink-500/20 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" />
-        </div>
+        <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" style={COSMIC_AURORA_STYLE} />
         <div className="relative z-10 text-center">
-          <div className="text-[11rem] md:text-[15rem] font-display font-extrabold text-white animate-pulse drop-shadow-2xl tabular-nums">
+          <div className="text-[11rem] md:text-[15rem] font-display font-extrabold text-white animate-pulse tabular-nums">
             {count}
           </div>
         </div>
@@ -1631,13 +1631,14 @@ function RevealPage() {
 
     const liveViewerPill =
       isLiveRoom && viewerCount > 1 ? (
-        <div className="fixed left-6 z-40" style={{ bottom: 'max(2rem, calc(env(safe-area-inset-bottom) + 0.75rem))' }}>
-          <div className="relative w-14 h-14 bg-white/15 backdrop-blur-md border border-white/20 rounded-full flex flex-col items-center justify-center shadow-lg">
-            <span className="text-white font-bold text-lg leading-none tabular-nums">{viewerCount}</span>
-            <div className="flex items-center gap-1 mt-0.5">
-              <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              <span className="text-emerald-300 text-[8px] font-semibold tracking-wide">LIVE</span>
-            </div>
+        <div
+          className="fixed left-4 sm:left-8 z-50"
+          style={{ bottom: 'max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem))' }}
+        >
+          <div className="h-11 px-3.5 rounded-full bg-slate-950/75 sm:bg-slate-950/60 sm:backdrop-blur-xl border border-white/25 inline-flex items-center gap-2 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.55)]">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+            <span className="text-white font-bold text-sm leading-none tabular-nums">{viewerCount}</span>
+            <span className="text-emerald-300 text-[10px] font-semibold tracking-wider uppercase">Live</span>
           </div>
         </div>
       ) : null;

@@ -533,21 +533,35 @@ function Dashboard() {
                   <span>Share reveal link</span>
                 )}
               </button>
-              {status?.setBy === 'host' && (
+            </div>
+
+            {!confirmReset ? (
+              <div className="pt-2">
                 <button
                   type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-3 py-2"
+                  onClick={() => {
+                    setHostError('');
+                    setConfirmReset(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 hover:border-rose-300 dark:hover:border-rose-700 hover:text-rose-600 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 text-xs font-semibold px-4 py-2 transition-colors"
                 >
-                  Start a fresh reveal
+                  <ReplayIcon className="w-3.5 h-3.5" />
+                  <span>Reset &amp; start fresh</span>
                 </button>
-              )}
-            </div>
-            {confirmReset && (
-              <div className="mt-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 max-w-md mx-auto text-sm">
-                <p className="text-rose-900 dark:text-rose-200 font-medium mb-3">
-                  Reset this reveal and clear votes so you can run a new one?
+              </div>
+            ) : (
+              <div className="mt-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 max-w-md mx-auto text-sm animate-fade-in">
+                <p className="text-rose-900 dark:text-rose-200 font-semibold mb-1">
+                  Start a fresh reveal?
                 </p>
+                <p className="text-rose-800/80 dark:text-rose-200/80 text-xs mb-3.5 leading-relaxed">
+                  This clears the current answer and guest votes so you can set up a new reveal. Your theme, music, and links stay saved.
+                </p>
+                {hostError && (
+                  <p role="alert" className="text-rose-700 dark:text-rose-300 text-xs font-medium mb-3">
+                    {hostError}
+                  </p>
+                )}
                 <div className="flex justify-center gap-2">
                   <button type="button" onClick={() => setConfirmReset(false)} className="btn-secondary py-2 px-4 text-xs">
                     Cancel
@@ -556,7 +570,7 @@ function Dashboard() {
                     type="button"
                     disabled={hostSaving}
                     onClick={handleHostReset}
-                    className="py-2 px-4 rounded-full bg-rose-600 text-white font-semibold text-xs hover:bg-rose-700"
+                    className="py-2 px-4 rounded-full bg-rose-600 text-white font-semibold text-xs hover:bg-rose-700 disabled:opacity-60 transition-colors"
                   >
                     {hostSaving ? 'Resetting…' : 'Yes, reset reveal'}
                   </button>

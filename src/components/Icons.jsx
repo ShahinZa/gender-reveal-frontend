@@ -553,50 +553,52 @@ export const RevealHeroMedallion = ({
       ? 'w-24 h-24 sm:w-28 sm:h-28'
       : size === 'md'
         ? 'w-28 h-28 sm:w-36 sm:h-36'
-        : 'w-36 h-36 sm:w-44 sm:h-44';
+        : 'w-32 h-32 sm:w-44 sm:h-44';
   const iconDim =
     size === 'sm'
-      ? 'w-11 h-11 sm:w-12 sm:h-12'
+      ? 'w-10 h-10 sm:w-12 sm:h-12'
       : size === 'md'
-        ? 'w-14 h-14 sm:w-16 sm:h-16'
-        : 'w-16 h-16 sm:w-20 sm:h-20';
+        ? 'w-12 h-12 sm:w-16 sm:h-16'
+        : 'w-14 h-14 sm:w-20 sm:h-20';
   const emojiDim =
     size === 'sm'
       ? 'text-5xl sm:text-6xl'
       : size === 'md'
         ? 'text-6xl sm:text-7xl'
-        : 'text-7xl sm:text-8xl';
+        : 'text-6xl sm:text-8xl';
   const isEmojiKey = typeof iconKey === 'string' && iconKey.length > 0 && !/^[a-z0-9_-]+$/i.test(iconKey);
 
   const ringGrad = isBoy
     ? 'from-sky-300 via-blue-400 to-cyan-300'
     : 'from-pink-300 via-rose-400 to-fuchsia-300';
   const innerBg = isBoy
-    ? 'from-sky-400/30 via-blue-600/35 to-cyan-500/25'
-    : 'from-pink-400/30 via-rose-600/35 to-fuchsia-500/25';
-  const shadowColor = isBoy ? 'shadow-sky-400/35' : 'shadow-pink-400/35';
+    ? 'from-sky-400/35 via-blue-700/45 to-cyan-600/30'
+    : 'from-pink-400/35 via-rose-700/45 to-fuchsia-600/30';
+  const shadowColor = isBoy ? 'shadow-sky-400/30' : 'shadow-pink-400/30';
+  const haloGrad = isBoy
+    ? 'radial-gradient(circle, rgba(56,189,248,0.45) 0%, rgba(56,189,248,0.12) 52%, transparent 72%)'
+    : 'radial-gradient(circle, rgba(244,114,182,0.45) 0%, rgba(244,114,182,0.12) 52%, transparent 72%)';
 
   return (
     <div className="relative inline-flex items-center justify-center">
-      {/* Radiant pulse halo */}
+      {/* Zero-cost CSS radial halo (no blur-2xl or continuous animate-pulse GPU overhead) */}
       <div
         aria-hidden="true"
-        className={`absolute inset-0 scale-125 rounded-full blur-2xl opacity-55 animate-pulse ${
-          isBoy ? 'bg-sky-400/50' : 'bg-pink-400/50'
-        }`}
+        className="absolute -inset-8 rounded-full pointer-events-none"
+        style={{ background: haloGrad }}
       />
       {/* Orbiting hairline ring */}
       <div
         aria-hidden="true"
-        className="absolute -inset-3 rounded-full border border-white/20"
+        className="absolute -inset-2.5 sm:-inset-3 rounded-full border border-white/20 pointer-events-none"
       />
       {/* Outer luminous rim */}
       <div
-        className={`relative ${dim} rounded-full p-[2.5px] bg-gradient-to-br ${ringGrad} shadow-2xl ${shadowColor}`}
+        className={`relative ${dim} rounded-full p-[2.5px] bg-gradient-to-br ${ringGrad} shadow-xl ${shadowColor}`}
       >
-        {/* Frosted jewel disc */}
+        {/* Jewel disc (no nested backdrop-blur GPU readback) */}
         <div
-          className={`w-full h-full rounded-full bg-gradient-to-br ${innerBg} backdrop-blur-xl bg-slate-950/35 flex items-center justify-center relative overflow-hidden`}
+          className={`w-full h-full rounded-full bg-gradient-to-br ${innerBg} bg-slate-950/45 flex items-center justify-center relative overflow-hidden`}
         >
           {/* Specular top gloss */}
           <div
@@ -606,8 +608,11 @@ export const RevealHeroMedallion = ({
           {isEmojiKey ? (
             <span
               aria-hidden="true"
-              className={`${emojiDim} leading-none select-none drop-shadow-[0_6px_16px_rgba(0,0,0,0.3)] relative z-10`}
-              style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
+              className={`${emojiDim} leading-none select-none relative z-10`}
+              style={{
+                fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',
+                textShadow: '0 6px 14px rgba(0,0,0,0.28)',
+              }}
             >
               {iconKey}
             </span>
@@ -615,7 +620,7 @@ export const RevealHeroMedallion = ({
             <RevealChoiceIcon
               iconKey={iconKey || (isBoy ? 'boy' : 'girl')}
               gender={gender}
-              className={`${iconDim} text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.28)] relative z-10`}
+              className={`${iconDim} text-white relative z-10`}
             />
           )}
         </div>
@@ -623,10 +628,10 @@ export const RevealHeroMedallion = ({
 
       {/* Accent floating 4-point sparkles */}
       <FourPointStar
-        className={`w-5 h-5 absolute -top-2 -right-1 ${isBoy ? 'text-sky-200' : 'text-pink-200'} drop-shadow`}
+        className={`w-4 h-4 sm:w-5 sm:h-5 absolute -top-2 -right-1 ${isBoy ? 'text-sky-200' : 'text-pink-200'}`}
       />
       <FourPointStar
-        className={`w-3.5 h-3.5 absolute bottom-1 -left-2 ${isBoy ? 'text-cyan-200' : 'text-rose-200'} opacity-85`}
+        className={`w-3 h-3 sm:w-3.5 sm:h-3.5 absolute bottom-1 -left-2 ${isBoy ? 'text-cyan-200' : 'text-rose-200'} opacity-85`}
       />
     </div>
   );

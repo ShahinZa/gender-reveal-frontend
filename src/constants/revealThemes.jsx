@@ -152,10 +152,11 @@ export const getEffectiveIntensityKey = (key) => {
   const requested = INTENSITY_SETTINGS[key] ? key : 'medium';
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return requested;
   const coarsePointer = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
+  const isSmallMobile = window.innerWidth > 0 && window.innerWidth < 768;
   const lowSpec =
     (navigator.hardwareConcurrency !== undefined && navigator.hardwareConcurrency <= 4) ||
     (navigator.deviceMemory !== undefined && navigator.deviceMemory <= 4);
-  return coarsePointer && lowSpec ? INTENSITY_STEP_DOWN[requested] : requested;
+  return coarsePointer && (lowSpec || isSmallMobile) ? INTENSITY_STEP_DOWN[requested] : requested;
 };
 
 export const COUNTDOWN_OPTIONS = [

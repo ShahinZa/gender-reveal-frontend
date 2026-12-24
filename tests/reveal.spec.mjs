@@ -517,6 +517,15 @@ test('host who already knows can set mixed twins, schedule a party, receive live
     } finally {
       await lateContext.close();
     }
+
+    // Host returns to Dashboard after reveal, sees "You've revealed!" with "Reset & start fresh", and can cleanly reset
+    await page.goto('/dashboard');
+    await expect(page.getByRole('heading', { name: "You've revealed!" })).toBeVisible();
+    await page.getByRole('button', { name: 'Reset & start fresh' }).click();
+    await reviewScreenshot(page, 'dashboard-revealed-reset');
+    await page.getByRole('button', { name: 'Yes, reset reveal' }).click();
+    await expect(page.getByRole('status')).toContainText('Reveal reset.');
+    await expect(page.getByRole('tab', { name: /I already know/ })).toBeVisible();
   } finally {
     await guestContext.close();
   }
@@ -533,6 +542,21 @@ test('scheduled reveal unlocks automatically when countdown reaches zero, and la
   await expect(page.getByLabel('Countdown to reveal')).toBeVisible();
   await reviewScreenshot(page, 'scheduled-lobby');
   await expect(page.getByRole('heading', { name: 'BOY!', exact: true })).toBeVisible({ timeout: 20000 });
+  // Verify the floating Heart Reaction pill is unblocked and never overlaps the viral footer or card buttons
+  const heartCheck = await page.evaluate(() => {
+    const heartBtn = document.querySelector('button[aria-label="Send heart reaction"]');
+    if (!heartBtn) return { ok: false, reason: 'missing' };
+    const hr = heartBtn.getBoundingClientRect();
+    const hit = document.elementFromPoint(hr.left + hr.width / 2, hr.top + hr.height / 2);
+    const unblocked = Boolean(hit && (hit === heartBtn || heartBtn.contains(hit)));
+    const footerLink = document.querySelector('a[href="/"]');
+    const fr = footerLink?.getBoundingClientRect();
+    const overlapsFooter = Boolean(
+      fr && !(hr.right <= fr.left || hr.left >= fr.right || hr.bottom <= fr.top || hr.top >= fr.bottom)
+    );
+    return { ok: unblocked && !overlapsFooter, unblocked, overlapsFooter };
+  });
+  expect(heartCheck).toEqual({ ok: true, unblocked: true, overlapsFooter: false });
   await reviewScreenshot(page, 'reveal-celebration');
 
   // Latecomer arriving after scheduled time gets an unlocked "Reveal Now" screen instead of an instant spoiler

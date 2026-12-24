@@ -66,7 +66,7 @@ const TeamVoteWidget = ({
   if (closed) {
     if (total === 0) return null;
     return (
-      <div className="w-full max-w-md mx-auto rounded-3xl bg-white/[0.05] border border-white/15 p-3.5 sm:p-4 text-left backdrop-blur-xl">
+      <div className="w-full max-w-md mx-auto rounded-3xl bg-white/[0.06] sm:bg-white/[0.05] border border-white/15 p-3.5 sm:p-4 text-left sm:backdrop-blur-xl">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <span className="w-6 h-6 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center text-indigo-200">
@@ -141,7 +141,7 @@ const TeamVoteWidget = ({
   }
 
   return (
-    <div className="w-full max-w-md mx-auto rounded-3xl bg-white/[0.06] border border-white/15 p-3.5 sm:p-5 text-left backdrop-blur-xl shadow-[0_20px_50px_-18px_rgba(0,0,0,0.45)]">
+    <div className="w-full max-w-md mx-auto rounded-3xl bg-white/[0.07] sm:bg-white/[0.06] border border-white/15 p-3.5 sm:p-5 text-left sm:backdrop-blur-xl shadow-[0_20px_50px_-18px_rgba(0,0,0,0.45)]">
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
           <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-indigo-200">
