@@ -74,6 +74,7 @@ function Dashboard() {
   const [hostChoices, setHostChoices] = useState([null]);
   const [hostEditing, setHostEditing] = useState(false);
   const [hostSaving, setHostSaving] = useState(false);
+  const [hostHideMultiples, setHostHideMultiples] = useState(false);
   const [hostError, setHostError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [showInlineSchedule, setShowInlineSchedule] = useState(false);
@@ -109,6 +110,7 @@ function Dashboard() {
     eventTitle: '',
     votingEnabled: true,
     babyCount: 1,
+    hideMultiplesBeforeReveal: null,
     revealStyle: 'balloons',
     loading: true,
   });
@@ -148,7 +150,7 @@ function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
-  // Keep hostBabyCount aligned with saved preference until edited
+  // Keep hostBabyCount and hostHideMultiples aligned with saved preferences
   useEffect(() => {
     if (!revealState.loading && revealState.babyCount) {
       setHostBabyCount(prev => {
@@ -156,8 +158,9 @@ function Dashboard() {
         setHostChoices(Array(revealState.babyCount).fill(null));
         return revealState.babyCount;
       });
+      setHostHideMultiples(revealState.hideMultiplesBeforeReveal === true);
     }
-  }, [revealState.loading, revealState.babyCount]);
+  }, [revealState.loading, revealState.babyCount, revealState.hideMultiplesBeforeReveal]);
 
   // Gentle auto-refresh while waiting for a Secret Keeper
   useEffect(() => {
@@ -176,6 +179,10 @@ function Dashboard() {
     setHostChoices(Array(count).fill(null));
     setHostError('');
     revealSettingsRef.current?.setBabyCount(count);
+    if (count === 1) {
+      setHostHideMultiples(false);
+      revealSettingsRef.current?.setHideMultiplesBeforeReveal(false);
+    }
   };
 
   const handleHostPick = (index, gender) => {
@@ -197,8 +204,10 @@ function Dashboard() {
     try {
       await revealSettingsRef.current?.flush();
       const payload = hostBabyCount === 1 ? hostChoices[0] : hostChoices;
-      await genderService.hostSetGender(payload);
-      await refreshStatus();
+      await genderService.hostSetGender(payload, {
+        hideMultiplesBeforeReveal: hostBabyCount > 1 ? hostHideMultiples : false,
+      });
+      await Promise.all([refreshStatus(), revealSettingsRef.current?.reload?.()]);
       setHostEditing(false);
       setHostChoices(Array(hostBabyCount).fill(null));
       setFeedback('Gender saved securely! Now pick your reveal time or share your guest link below.');
@@ -214,11 +223,13 @@ function Dashboard() {
     setHostError('');
     try {
       await genderService.hostResetGender(true);
-      await refreshStatus();
+      await Promise.all([refreshStatus(), revealSettingsRef.current?.reload?.()]);
       setConfirmReset(false);
       setHostEditing(false);
       setSetupPath(null);
-      setHostChoices(Array(hostBabyCount).fill(null));
+      setHostHideMultiples(false);
+      setHostBabyCount(1);
+      setHostChoices([null]);
       setFeedback('Reveal reset. Choose how you want to set up your new reveal below.');
     } catch (err) {
       setHostError(err.message || 'Could not reset reveal');
@@ -997,6 +1008,54 @@ function Dashboard() {
                         </div>
                       </div>
                     ))}
+
+                    <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 p-3.5 text-left">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 mb-2">
+                        Guest voting options before reveal
+                      </p>
+                      <div role="group" aria-label="Guest voting options before reveal" className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          aria-pressed={!hostHideMultiples}
+                          onClick={() => {
+                            setHostHideMultiples(false);
+                            revealSettingsRef.current?.setHideMultiplesBeforeReveal(false);
+                          }}
+                          className={`rounded-xl border-2 p-2.5 text-left transition-all ${
+                            !hostHideMultiples
+                              ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/55 shadow-sm'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                          }`}
+                        >
+                          <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                            {hostBabyCount === 2 ? 'Twin Boys · Mix · Girls' : 'All Boys · Mix · Girls'}
+                          </span>
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                            Guests know it&apos;s {hostBabyCount === 2 ? 'twins' : 'triplets'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={hostHideMultiples}
+                          onClick={() => {
+                            setHostHideMultiples(true);
+                            revealSettingsRef.current?.setHideMultiplesBeforeReveal(true);
+                          }}
+                          className={`rounded-xl border-2 p-2.5 text-left transition-all ${
+                            hostHideMultiples
+                              ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/55 shadow-sm'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                          }`}
+                        >
+                          <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                            Team Boy · Girl only
+                          </span>
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                            Keep {hostBabyCount === 2 ? 'twins' : 'triplets'} a surprise
+                          </span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -1039,11 +1098,58 @@ function Dashboard() {
                 <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-2">
                   Send this to your secret keeper
                 </h2>
-                <p className="text-slate-600 dark:text-slate-300 text-sm mb-6 max-w-md mx-auto leading-relaxed">
+                <p className="text-slate-600 dark:text-slate-300 text-sm mb-5 max-w-md mx-auto leading-relaxed">
                   Send this private link to your doctor, clinic, or a trusted friend. They can pick{' '}
                   <strong className="text-slate-900 dark:text-white">1 Baby, Twins, or Triplets</strong> and choose{' '}
                   <strong className="text-slate-900 dark:text-white">Boy</strong> or <strong className="text-slate-900 dark:text-white">Girl</strong>, keeping it hidden from you too.
                 </p>
+
+                {/* Voting style if Secret Keeper enters Twins or Triplets */}
+                <div className="max-w-md mx-auto mb-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 p-3.5 text-left">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 mb-2">
+                    Guest voting options (if twins or triplets)
+                  </p>
+                  <div
+                    role="group"
+                    aria-label="Guest voting options if twins or triplets"
+                    className="grid grid-cols-2 gap-2"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={revealState.hideMultiplesBeforeReveal !== false}
+                      onClick={() => revealSettingsRef.current?.setHideMultiplesBeforeReveal(true)}
+                      className={`rounded-xl border-2 p-2.5 text-left transition-all ${
+                        revealState.hideMultiplesBeforeReveal !== false
+                          ? 'border-pink-500 dark:border-pink-400 bg-pink-50/75 dark:bg-pink-950/45 shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                        Team Boy · Girl only
+                      </span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        Keep multiples a surprise
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={revealState.hideMultiplesBeforeReveal === false}
+                      onClick={() => revealSettingsRef.current?.setHideMultiplesBeforeReveal(false)}
+                      className={`rounded-xl border-2 p-2.5 text-left transition-all ${
+                        revealState.hideMultiplesBeforeReveal === false
+                          ? 'border-pink-500 dark:border-pink-400 bg-pink-50/75 dark:bg-pink-950/45 shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                        Show Twin / Triplet poll
+                      </span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        We already know it&apos;s multiples
+                      </span>
+                    </button>
+                  </div>
+                </div>
 
                 <div className="flex flex-col items-stretch gap-3 max-w-md mx-auto">
                   <button
@@ -1372,7 +1478,10 @@ function Dashboard() {
         {/* Optional Collapsible Guest Voting Results Card */}
         {revealState.votingEnabled !== false && (() => {
           const votesData = status?.votes || { boy: 0, girl: 0, mixed: 0, total: 0 };
-          const babyCount = revealState.babyCount || 1;
+          const isHidingMultiples = Boolean(
+            revealState.hideMultiplesBeforeReveal === true && (revealState.babyCount || 1) >= 2 && !status?.isRevealed
+          );
+          const babyCount = isHidingMultiples ? 1 : (revealState.babyCount || 1);
           const showMixed = babyCount >= 2 || (votesData.mixed || 0) > 0;
           const voteRows = showMixed
             ? [
@@ -1473,9 +1582,17 @@ function Dashboard() {
                   className="px-5 sm:px-6 pb-6 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-4 animate-fade-in"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      One vote per device · Guests can switch until the reveal starts.
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        One vote per device · Guests can switch until the reveal starts.
+                      </span>
+                      {isHidingMultiples && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200/80 dark:border-indigo-800/70 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200">
+                          <ShieldLockIcon className="w-3 h-3" />
+                          {(revealState.babyCount || 2) === 2 ? 'Twins' : 'Triplets'} hidden from guests
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={handleRefresh}
@@ -1608,6 +1725,7 @@ function Dashboard() {
           <RevealSettings
             ref={revealSettingsRef}
             isGenderSet={status?.isSet}
+            isRevealed={status?.isRevealed}
             canEditBabyCount={status?.setBy === 'host' && !status?.isRevealed}
             hideBabyCount={setupPath === 'surprise' || status?.setBy === 'keeper'}
             defaultModeOnNew={searchParams.get('intent') === 'known' ? 'scheduled' : null}

@@ -200,23 +200,38 @@ export default function CelebrationStage({
           </motion.p>
 
           {/* Poll Winner Celebration Banner */}
-          {pollResult && pollResult.winningPct !== null && (
+          {pollResult && (pollResult.surpriseTwist || pollResult.winningPct !== null) && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.34 }}
               className="inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-950/35 border border-white/15 px-4 py-2 mb-5 sm:mb-7 text-xs sm:text-sm text-white/90"
             >
-              {pollResult.guessedRight && (
-                <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
-                  <TrophyIcon className="w-4 h-4" />
-                  You called it!
-                </span>
+              {pollResult.surpriseTwist ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
+                    <SparklesIcon className="w-4 h-4" />
+                    Surprise twist!
+                  </span>
+                  <span>
+                    Both <strong>Team Boy &amp; Team Girl</strong> won ({pollResult.totalVotes}{' '}
+                    {pollResult.totalVotes === 1 ? 'vote' : 'votes'})
+                  </span>
+                </>
+              ) : (
+                <>
+                  {pollResult.guessedRight && (
+                    <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
+                      <TrophyIcon className="w-4 h-4" />
+                      You called it!
+                    </span>
+                  )}
+                  <span>
+                    <strong>{pollResult.winningPct}%</strong> of guests guessed right ({pollResult.totalVotes}{' '}
+                    {pollResult.totalVotes === 1 ? 'vote' : 'votes'})
+                  </span>
+                </>
               )}
-              <span>
-                <strong>{pollResult.winningPct}%</strong> of guests guessed right ({pollResult.totalVotes}{' '}
-                {pollResult.totalVotes === 1 ? 'vote' : 'votes'})
-              </span>
             </motion.div>
           )}
 

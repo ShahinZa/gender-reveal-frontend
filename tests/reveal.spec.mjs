@@ -201,32 +201,51 @@ test('signup is lightweight, keyboard-accessible, and leads to the secret keeper
   await reviewScreenshot(page, 'dashboard');
   await page.getByRole('tab', { name: /Keep it a secret from me/ }).click();
   await expect(page.getByRole('heading',{name:'Send this to your secret keeper'})).toBeVisible();
+  const keeperVotingGroup = page.getByRole('group', { name: 'Guest voting options if twins or triplets' });
+  await expect(keeperVotingGroup.getByRole('button', { name: /Team Boy · Girl only/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(keeperVotingGroup.getByRole('button', { name: /Show Twin \/ Triplet poll/ })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('link',{name:'Boy preview'})).toBeVisible();
   await noOverflow(page);
 });
 
-test('secret selection supports confirmation, back, twins, saving, and permanent locking', async ({ page, request }) => {
-  const user=await create(request);
+test('secret selection supports confirmation, back, surprise twins without spoiler, saving, and permanent locking', async ({ page, request }) => {
+  const user = await create(request, { soundEnabled: false, countdownDuration: 3 });
   await page.goto(`/secret/${user.doctorCode}`);
-  // Secret Keeper can directly pick Twins (mixed Boy & Girl) without parents changing Settings first
+  // Secret Keeper can directly pick Twins (mixed Boy & Girl) without parents changing Settings first,
+  // and "Team Boy · Girl only" (keep twins a surprise) is selected by default so nobody gets spoiled!
   await page.getByRole('button', { name: 'Twins', exact: true }).click();
+  const doctorVotingGroup = page.getByRole('group', { name: 'Guest voting options before reveal' });
+  await expect(doctorVotingGroup.getByRole('button', { name: /Team Boy · Girl only/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(doctorVotingGroup.getByRole('button', { name: /Twin Boys · Mix · Girls/ })).toHaveAttribute('aria-pressed', 'false');
   const baby1 = page.locator('text=Baby 1').locator('..');
   await baby1.getByRole('button', { name: 'Boy', exact: true }).click();
   const baby2 = page.locator('text=Baby 2').locator('..');
   await baby2.getByRole('button', { name: 'Girl', exact: true }).click();
   await reviewScreenshot(page, 'secret-keeper-twins');
   await page.getByRole('button', { name: 'Review & Confirm' }).click();
-  await expect(page.getByRole('heading', { name:'Is this correct?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Is this correct?' })).toBeVisible();
   await expect(page.getByText('BOY & GIRL TWINS')).toBeVisible();
-  await page.getByRole('button', {name:'Back', exact:true}).click();
-  // Also verify switching back to 1 Baby and locking Girl
-  await page.getByRole('button', { name: '1 Baby', exact: true }).click();
-  await page.getByRole('button', {name:/Girl$/}).click();
-  await page.getByRole('button',{name:'Yes, lock it'}).click();
-  await expect(page.getByRole('heading',{name:'Done!'})).toBeVisible();
+  await expect(page.getByText('Twins stay hidden until reveal')).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Review & Confirm' }).click();
+  await page.getByRole('button', { name: 'Yes, lock it' }).click();
+  await expect(page.getByRole('heading', { name: 'Done!' })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading',{name:'Already Done'})).toBeVisible();
-  expect((await status(request,user)).gender).toBeUndefined();
+  await expect(page.getByRole('heading', { name: 'Already Done' })).toBeVisible();
+  expect((await status(request, user)).gender).toBeUndefined();
+
+  // Guest visiting reveal link sees ONLY Team Boy / Team Girl (zero twin spoiler!)
+  await page.goto(`/reveal/${user.revealCode}`);
+  await expect(page.getByRole('button', { name: /Team Boy/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Team Girl/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Twin Boys/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Boy & Girl/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /Team Boy/ }).click();
+  await page.getByRole('button', { name: 'Reveal Now' }).click();
+  await expect(page.getByRole('heading', { name: 'BOY & GIRL!', exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Surprise twist!')).toBeVisible();
+  await expect(page.getByText(/Both Team Boy & Team Girl won/)).toBeVisible();
+  await reviewScreenshot(page, 'surprise-twins-celebration');
 });
 
 test('preview never changes the real secret or reveal status', async ({ page, request }) => {
@@ -459,6 +478,9 @@ test('host who already knows can set mixed twins, schedule a party, receive live
   // Party title + mixed Boy & Girl twins selection directly on Dashboard
   await page.getByLabel('Party Title').fill("Baby Alex's Reveal");
   await page.getByRole('button', { name: /Twins/ }).click();
+  const hostVotingGroup = page.getByRole('group', { name: 'Guest voting options before reveal' });
+  await expect(hostVotingGroup.getByRole('button', { name: /Twin Boys · Mix · Girls/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(hostVotingGroup.getByRole('button', { name: /Team Boy · Girl only/ })).toHaveAttribute('aria-pressed', 'false');
   const babyCards = page.locator('text=Baby 1').locator('..');
   await babyCards.getByRole('button', { name: /Boy/ }).click();
   const baby2Card = page.locator('text=Baby 2').locator('..');

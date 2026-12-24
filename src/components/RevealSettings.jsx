@@ -33,6 +33,7 @@ const INTENSITY_ICONS = {
 const RevealSettings = forwardRef(function RevealSettings(
   {
     isGenderSet = false,
+    isRevealed = false,
     canEditBabyCount = false,
     hideBabyCount = false,
     defaultModeOnNew = null,
@@ -103,6 +104,7 @@ const RevealSettings = forwardRef(function RevealSettings(
       eventTitle: preferences.eventTitle || '',
       votingEnabled: preferences.votingEnabled !== undefined ? preferences.votingEnabled : true,
       babyCount: preferences.babyCount || 1,
+      hideMultiplesBeforeReveal: preferences.hideMultiplesBeforeReveal ?? null,
       revealStyle: preferences.revealStyle || 'balloons',
       loading,
       loadError,
@@ -116,6 +118,7 @@ const RevealSettings = forwardRef(function RevealSettings(
     preferences.eventTitle,
     preferences.votingEnabled,
     preferences.babyCount,
+    preferences.hideMultiplesBeforeReveal,
     preferences.revealStyle,
     loading,
     loadError,
@@ -278,6 +281,7 @@ const RevealSettings = forwardRef(function RevealSettings(
       setEventTitle: title => handleChange('eventTitle', title),
       setVotingEnabled: enabled => handleChange('votingEnabled', enabled),
       setBabyCount: count => handleChange('babyCount', count),
+      setHideMultiplesBeforeReveal: hidden => handleChange('hideMultiplesBeforeReveal', hidden),
       retrySave: () => savePreferences(prefsRef.current),
       reload: fetchPreferences,
       flush,
@@ -583,6 +587,52 @@ const RevealSettings = forwardRef(function RevealSettings(
               <p className="text-slate-500 dark:text-slate-400 text-xs mt-1.5">
                 Twins and triplets support mixed Boy &amp; Girl combinations too.
               </p>
+
+              {(preferences.babyCount || 1) >= 2 && (
+                <div className="mt-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 p-3.5">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 mb-2">
+                    Guest voting options before reveal
+                  </p>
+                  <div role="group" aria-label="Guest voting options before reveal" className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isRevealed}
+                      aria-pressed={preferences.hideMultiplesBeforeReveal !== true}
+                      onClick={() => handleChange('hideMultiplesBeforeReveal', false)}
+                      className={`rounded-xl border-2 p-2.5 text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
+                        preferences.hideMultiplesBeforeReveal !== true
+                          ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/55 shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                        {preferences.babyCount === 2 ? 'Twin Boys · Mix · Girls' : 'All Boys · Mix · Girls'}
+                      </span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        Guests know it&apos;s {preferences.babyCount === 2 ? 'twins' : 'triplets'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isRevealed}
+                      aria-pressed={preferences.hideMultiplesBeforeReveal === true}
+                      onClick={() => handleChange('hideMultiplesBeforeReveal', true)}
+                      className={`rounded-xl border-2 p-2.5 text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
+                        preferences.hideMultiplesBeforeReveal === true
+                          ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/55 shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                        Team Boy · Girl only
+                      </span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        Keep {preferences.babyCount === 2 ? 'twins' : 'triplets'} a surprise
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

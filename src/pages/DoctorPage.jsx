@@ -22,6 +22,8 @@ function DoctorPage() {
   const [loading, setLoading] = useState(false);
   const [userInfo, setUserInfo] = useState(null);
   const [babyCount, setBabyCount] = useState(1);
+  // Default to keeping twins/triplets hidden before reveal so neither parents nor guests get spoiled early
+  const [hideMultiples, setHideMultiples] = useState(true);
 
   useEffect(() => {
     checkStatus();
@@ -47,6 +49,7 @@ function DoctorPage() {
         const count = data.babyCount || 1;
         setUserInfo(data);
         setBabyCount(count);
+        setHideMultiples(data.defaultHideMultiples !== undefined ? Boolean(data.defaultHideMultiples) : true);
         setSelectedGenders(Array(count).fill(null));
         setStep('select');
       }
@@ -84,7 +87,9 @@ function DoctorPage() {
     setLoading(true);
     setError('');
     try {
-      await genderService.setGender(code, selectedGenders);
+      await genderService.setGender(code, selectedGenders, {
+        hideMultiplesBeforeReveal: babyCount > 1 ? hideMultiples : false,
+      });
       setStep('success');
     } catch (err) {
       setError(err.message || 'Failed to save');
@@ -273,6 +278,49 @@ function DoctorPage() {
                 </div>
               ))}
 
+              {/* Clean 2-option guest voting choice (defaults to hiding twins/triplets to prevent accidental spoilers) */}
+              <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 p-3.5 text-left">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 mb-2">
+                  Guest voting options before reveal
+                </p>
+                <div role="group" aria-label="Guest voting options before reveal" className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={hideMultiples}
+                    onClick={() => setHideMultiples(true)}
+                    className={`rounded-xl border-2 p-2.5 text-left transition-all ${
+                      hideMultiples
+                        ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/55 shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                      Team Boy · Girl only
+                    </span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                      Keep {babyCount === 2 ? 'twins' : 'triplets'} a surprise
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!hideMultiples}
+                    onClick={() => setHideMultiples(false)}
+                    className={`rounded-xl border-2 p-2.5 text-left transition-all ${
+                      !hideMultiples
+                        ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/55 shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                      {babyCount === 2 ? 'Twin Boys · Mix · Girls' : 'All Boys · Mix · Girls'}
+                    </span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                      Everyone already knows
+                    </span>
+                  </button>
+                </div>
+              </div>
+
               <button
                 type="button"
                 disabled={!allMultiPicked}
@@ -338,9 +386,17 @@ function DoctorPage() {
               {summary.shortLabel.toUpperCase()}
             </div>
             {babyCount > 1 && (
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-2">
-                {selectedGenders.map((g, i) => `Baby ${i + 1}: ${g === 'boy' ? 'Boy' : 'Girl'}`).join(' · ')}
-              </p>
+              <>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-2">
+                  {selectedGenders.map((g, i) => `Baby ${i + 1}: ${g === 'boy' ? 'Boy' : 'Girl'}`).join(' · ')}
+                </p>
+                <span className="inline-flex items-center gap-1.5 mt-3 rounded-full bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 px-3 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  <ShieldLockIcon className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
+                  {hideMultiples
+                    ? `${babyCount === 2 ? 'Twins' : 'Triplets'} stay hidden until reveal`
+                    : `${babyCount === 2 ? 'Twin' : 'Triplet'} voting options enabled`}
+                </span>
+              </>
             )}
           </div>
 

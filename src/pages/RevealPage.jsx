@@ -182,6 +182,7 @@ function RevealPage() {
   const [loading, setLoading] = useState(false);
   const [gender, setGender] = useState(null);
   const [genders, setGenders] = useState(null);
+  const [wasSurpriseMultiples, setWasSurpriseMultiples] = useState(false);
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
   const [scheduleUnlockedBanner, setScheduleUnlockedBanner] = useState(false);
 
@@ -409,6 +410,7 @@ function RevealPage() {
 
       setGender(revealedGender);
       if (Array.isArray(revealedGenders)) setGenders(revealedGenders);
+      if (data.wasSurpriseMultiples) setWasSurpriseMultiples(true);
 
       if (elapsed < countdownDuration) {
         stepRef.current = 'countdown';
@@ -602,6 +604,7 @@ function RevealPage() {
         scheduledAt: update.scheduledAt !== undefined ? update.scheduledAt : prev.scheduledAt,
         eventTitle: update.eventTitle !== undefined ? update.eventTitle : prev.eventTitle,
         votingEnabled: update.votingEnabled !== undefined ? update.votingEnabled : prev.votingEnabled,
+        babyCount: update.babyCount !== undefined ? update.babyCount : prev.babyCount,
       }));
       autoTriggerRef.current = false;
     });
@@ -851,6 +854,7 @@ function RevealPage() {
     setHostHasSound(Boolean(userPrefs.soundEnabled));
     setIsHost(!!data.isHost);
     setVotingClosed(Boolean(data.isRevealed || data.revealStartedAt));
+    if (data.wasSurpriseMultiples) setWasSurpriseMultiples(true);
     if (data.votes) setVotes(data.votes);
     if (data.myVote) {
       setMyVote(data.myVote);
@@ -1024,6 +1028,7 @@ function RevealPage() {
         setVotingClosed(true);
         setGender(data.gender);
         if (Array.isArray(data.genders)) setGenders(data.genders);
+        if (data.wasSurpriseMultiples) setWasSurpriseMultiples(true);
         // Only follow shared revealStartedAt sync if live-synced or early host trigger
         if (data.revealStartedAt && (preferences.revealMode === 'synced' || options.forceStart)) {
           handleRevealStartedRef.current?.(data);
@@ -1728,6 +1733,11 @@ function RevealPage() {
   if (step === 'reveal') {
     const { outcome, backgrounds, displayValues } = revealTheme;
     const isLiveRoom = !isPreviewMode;
+    const isSurpriseMixedTwist = Boolean(
+      outcome === 'mixed' &&
+      votes?.total > 0 &&
+      (wasSurpriseMultiples || ((preferences.babyCount || 1) < 2 && (votes.mixed || 0) === 0))
+    );
     const winningVotes = votes?.[outcome] || 0;
     const winningPct = votes?.total > 0 ? Math.round((winningVotes / votes.total) * 100) : null;
     const guessedRight = myVote && myVote === outcome;
@@ -1767,9 +1777,11 @@ function RevealPage() {
         reactions={<HeartReactions hearts={hearts} reactors={reactors} onSendHeart={sendHeart} enabled={isLiveRoom} />}
         liveBadge={liveViewerPill}
         pollResult={
-          winningPct !== null
-            ? { winningPct, totalVotes: votes.total, guessedRight }
-            : null
+          isSurpriseMixedTwist
+            ? { surpriseTwist: true, totalVotes: votes.total }
+            : winningPct !== null
+              ? { winningPct, totalVotes: votes.total, guessedRight }
+              : null
         }
         onMoreConfetti={() => triggerConfetti(outcome, false)}
         onSaveKeepsake={handleSaveKeepsake}

@@ -257,6 +257,7 @@ export const DEFAULT_PREFERENCES = {
   girlEmoji: '👧',
   skinTone: '',
   babyCount: 1,
+  hideMultiplesBeforeReveal: null,
   syncedReveal: false,
   revealMode: 'individual',
   scheduledAt: null,

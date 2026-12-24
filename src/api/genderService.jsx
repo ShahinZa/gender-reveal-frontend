@@ -19,20 +19,26 @@ const genderService = {
   /**
    * Set gender (secret keeper action). Supports single gender string or array for twins/triplets.
    */
-  async setGender(code, genderOrGenders) {
+  async setGender(code, genderOrGenders, options = {}) {
     const payload = Array.isArray(genderOrGenders)
       ? { code, genders: genderOrGenders }
       : { code, gender: genderOrGenders };
+    if (options.hideMultiplesBeforeReveal !== undefined) {
+      payload.hideMultiplesBeforeReveal = Boolean(options.hideMultiplesBeforeReveal);
+    }
     return apiClient.post('/api/set-gender', payload, false);
   },
 
   /**
    * Host directly sets gender ("I already know" mode)
    */
-  async hostSetGender(genderOrGenders) {
+  async hostSetGender(genderOrGenders, options = {}) {
     const payload = Array.isArray(genderOrGenders)
       ? { genders: genderOrGenders }
       : { gender: genderOrGenders };
+    if (options.hideMultiplesBeforeReveal !== undefined) {
+      payload.hideMultiplesBeforeReveal = Boolean(options.hideMultiplesBeforeReveal);
+    }
     return apiClient.post('/api/host-set-gender', payload, true);
   },
 
