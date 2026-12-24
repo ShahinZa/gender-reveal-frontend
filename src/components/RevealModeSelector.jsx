@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { CalendarIcon, ClockIcon, DownloadIcon } from './Icons';
+import { CalendarIcon, ClockIcon, DownloadIcon, UsersGroupIcon, SparklesIcon } from './Icons';
 import {
   toLocalDateTimeInputs,
   fromLocalDateTimeInputs,
@@ -15,17 +15,26 @@ const MODES = [
     id: 'scheduled',
     badge: 'Popular',
     title: 'Scheduled date & time',
-    description: 'Set a party time. Guests watch a live countdown, vote, and it unlocks automatically.',
+    scenario: 'Auto-unlocks on schedule',
+    description:
+      'Pick a party date & time. Guests watch a live countdown, vote, and the reveal unlocks automatically at zero.',
+    Icon: CalendarIcon,
   },
   {
     id: 'synced',
     title: 'Everyone together',
-    description: 'You start while signed in. Guests join the same countdown.',
+    scenario: 'You tap "Reveal Now"',
+    description:
+      'Best for Zoom, FaceTime, or living rooms. Guests wait on "Get ready..." until you start everyone at once.',
+    Icon: UsersGroupIcon,
   },
   {
     id: 'individual',
     title: 'At their own pace',
-    description: 'Each guest starts their own countdown whenever they’re ready.',
+    scenario: 'Open anytime, no waiting',
+    description:
+      'Best for texting family across time zones. Each guest taps Reveal Now whenever they open your link.',
+    Icon: SparklesIcon,
   },
 ];
 
@@ -62,13 +71,17 @@ export default function RevealModeSelector({
 
   return (
     <fieldset className="min-w-0">
-      <legend className="text-slate-900 dark:text-white text-sm font-semibold mb-3">
+      <legend className="text-slate-900 dark:text-white text-sm font-semibold mb-1">
         How should guests reveal?
       </legend>
+      <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+        Choose the experience that matches how you&apos;re celebrating.
+      </p>
 
       <div className="grid gap-2.5 sm:grid-cols-3">
         {MODES.map(mode => {
           const selected = !unavailable && revealMode === mode.id;
+          const ModeIcon = mode.Icon;
           return (
             <label
               key={mode.id}
@@ -89,27 +102,43 @@ export default function RevealModeSelector({
                 onChange={() => onChangeMode?.(mode.id)}
                 aria-labelledby={`${name}-${mode.id}-title`}
                 aria-describedby={`${name}-${mode.id}-description`}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600 dark:accent-indigo-400"
+                className="mt-1 h-4 w-4 shrink-0 accent-indigo-600 dark:accent-indigo-400"
               />
-              <span className="min-w-0">
-                <span className="flex items-center gap-1.5 flex-wrap">
-                  <span
-                    id={`${name}-${mode.id}-title`}
-                    className={`text-sm font-semibold leading-tight ${
-                      selected ? 'text-indigo-950 dark:text-indigo-100' : 'text-slate-900 dark:text-slate-100'
+              <span className="min-w-0 flex-1">
+                <span className="flex items-start gap-1.5">
+                  <ModeIcon
+                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                      selected ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400 dark:text-slate-500'
                     }`}
-                  >
-                    {mode.title}
-                  </span>
-                  {mode.badge && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200">
-                      {mode.badge}
+                  />
+                  <span className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                    <span
+                      id={`${name}-${mode.id}-title`}
+                      className={`text-sm font-semibold leading-tight ${
+                        selected ? 'text-indigo-950 dark:text-indigo-100' : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      {mode.title}
                     </span>
-                  )}
+                    {mode.badge && (
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200">
+                        {mode.badge}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span
+                  className={`inline-block mt-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-tight ${
+                    selected
+                      ? 'bg-indigo-100/90 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200'
+                      : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {mode.scenario}
                 </span>
                 <span
                   id={`${name}-${mode.id}-description`}
-                  className="block mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400"
+                  className="block mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400"
                 >
                   {mode.description}
                 </span>

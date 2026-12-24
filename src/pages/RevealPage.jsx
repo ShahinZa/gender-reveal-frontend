@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import confetti from 'canvas-confetti';
-import { motion } from 'framer-motion';
 import { io } from 'socket.io-client';
 import { genderService, authService } from '../api';
 import apiClient from '../api/apiClient';
@@ -20,6 +19,7 @@ import {
   CalendarIcon,
   DownloadIcon,
   VolumeOnIcon,
+  VolumeOffIcon,
   SparklesIcon,
   PartyIcon,
   ShieldCheckIcon,
@@ -199,10 +199,8 @@ function RevealPage() {
   const savingCardRef = useRef(false);
   const cardSavedTimerRef = useRef(null);
 
-  // Sound gate state
-  const [enablingSound, setEnablingSound] = useState(false);
-  const [pendingReveal, setPendingReveal] = useState(false);
-  const pendingEventRef = useRef(null);
+  // Sound preference state (track whether host enabled sound so guests can toggle mute/unmute without blocking modals)
+  const [hostHasSound, setHostHasSound] = useState(false);
   const startingRef = useRef(false);
   const realtimeProtocolRef = useRef(1);
 
@@ -269,7 +267,7 @@ function RevealPage() {
 
   const ensureLiveConnectionRef = useRef(null);
 
-  const { hearts, sendHeart, spawnHeart } = useHeartReactions({
+  const { hearts, reactors, sendHeart, spawnHeart } = useHeartReactions({
     socketRef,
     roomCode: code,
     guestNameRef,
@@ -278,7 +276,8 @@ function RevealPage() {
       ensureLiveConnectionRef.current?.();
     },
     cooldownMs: 220,
-    heartDuration: 2800,
+    heartDuration: 2200,
+    reactorDuration: 3600,
   });
 
   const revealTheme = useRevealTheme({ preferences, gender: gender || 'boy', genders });
@@ -301,6 +300,23 @@ function RevealPage() {
       preloadCelebration(celebrationAudioUrl);
     }
   }, [preferences.soundEnabled, countdownAudioUrl, celebrationAudioUrl, preloadDrumroll, preloadCelebration]);
+
+  // Opportunistically unlock & prime audio on the user's first trusted click/key activation
+  // (WebKit requires click/keydown rather than pointerdown to unlock unmuted media playback)
+  useEffect(() => {
+    if (!preferences.soundEnabled || isAudioUnlocked) return;
+    const unlockOnFirstGesture = e => {
+      if (e.target?.closest?.('[data-sound-toggle="true"], [data-reveal-trigger="true"]')) return;
+      unlockAudio();
+      primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
+    };
+    window.addEventListener('click', unlockOnFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', unlockOnFirstGesture, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('click', unlockOnFirstGesture, { capture: true });
+      window.removeEventListener('keydown', unlockOnFirstGesture, { capture: true });
+    };
+  }, [preferences.soundEnabled, isAudioUnlocked, unlockAudio, primeAudioPlayback, countdownAudioUrl, celebrationAudioUrl]);
 
   const triggerConfetti = useCallback(
     (revealedOutcome, withSound = true) => {
@@ -378,11 +394,6 @@ function RevealPage() {
     data => {
       if (!['boy', 'girl', 'mixed'].includes(data.gender)) return;
       setVotingClosed(true);
-      if (stepRef.current === 'sound-gate') {
-        pendingEventRef.current = { ...data, receivedAt: Date.now() };
-        setPendingReveal(true);
-        return;
-      }
       if (['countdown', 'opening', 'reveal'].includes(stepRef.current)) {
         return;
       }
@@ -675,15 +686,15 @@ function RevealPage() {
       }
 
       setPreferences(userPrefs);
+      setHostHasSound(Boolean(userPrefs.soundEnabled));
       setGender(previewGender);
       setIsHost(statusData.isHost || false);
-      const needsSoundGate = userPrefs.soundEnabled && !isAudioUnlocked;
-      setStep(needsSoundGate ? 'sound-gate' : 'ready');
+      setStep('ready');
     } catch (err) {
       setError(err.message || 'Invalid or expired link');
       setStep('error');
     }
-  }, [previewGender, code, isAudioUnlocked]);
+  }, [previewGender, code]);
 
   const initPreviewModeRef = useRef(initPreviewMode);
   initPreviewModeRef.current = initPreviewMode;
@@ -716,7 +727,7 @@ function RevealPage() {
 
   // Wake lock & tab resume sync
   useEffect(() => {
-    const WAITING_STEPS = ['ready', 'scheduled-lobby', 'sound-gate', 'password', 'countdown'];
+    const WAITING_STEPS = ['ready', 'scheduled-lobby', 'password', 'countdown'];
     const requestWakeLock = async () => {
       try {
         if (navigator.wakeLock && WAITING_STEPS.includes(stepRef.current)) {
@@ -733,7 +744,7 @@ function RevealPage() {
       if (!isPreviewMode && socketRef.current) {
         ensureLiveConnectionRef.current?.();
       }
-      if (!isPreviewMode && ['ready', 'scheduled-lobby', 'sound-gate'].includes(stepRef.current)) {
+      if (!isPreviewMode && ['ready', 'scheduled-lobby'].includes(stepRef.current)) {
         genderService
           .getStatusByCode(code, getOrCreateVoterId())
           .then(data => {
@@ -837,6 +848,7 @@ function RevealPage() {
       syncedReveal: resolvedMode === 'synced',
     };
     setPreferences(userPrefs);
+    setHostHasSound(Boolean(userPrefs.soundEnabled));
     setIsHost(!!data.isHost);
     setVotingClosed(Boolean(data.isRevealed || data.revealStartedAt));
     if (data.votes) setVotes(data.votes);
@@ -875,45 +887,26 @@ function RevealPage() {
       const serverMs = data.serverTime ? new Date(data.serverTime).getTime() : Date.now();
       const elapsedSec = startedMs ? (serverMs - startedMs) / 1000 : Infinity;
 
-      // If joining mid-live-countdown (within active countdown/opening window), sync live
+      // If joining mid-live-countdown (within active countdown/opening window), sync live immediately (zero popup!)
       if (data.revealStartedAt && data.gender && elapsedSec < countdownDur + 1.2) {
-        const needsSound = userPrefs.soundEnabled && !isAudioUnlocked;
-        if (needsSound) {
-          stepRef.current = 'sound-gate';
-          setStep('sound-gate');
-          pendingEventRef.current = { ...data, receivedAt: Date.now() };
-          setPendingReveal(true);
-        } else {
-          stepRef.current = 'ready';
-          setStep('ready');
-          openingTimeoutRef.current = setTimeout(() => handleRevealStartedRef.current?.(data), 0);
-        }
+        stepRef.current = 'ready';
+        setStep('ready');
+        openingTimeoutRef.current = setTimeout(() => handleRevealStartedRef.current?.(data), 0);
         return;
       }
 
       // Latecomer arriving after scheduled time: let them enjoy the full countdown!
       setScheduleUnlockedBanner(true);
-      const needsSound = userPrefs.soundEnabled && !isAudioUnlocked;
-      stepRef.current = needsSound ? 'sound-gate' : 'ready';
-      setStep(stepRef.current);
+      stepRef.current = 'ready';
+      setStep('ready');
       return;
     }
 
-    // Individual or Synced mode
-    const needsSound = userPrefs.soundEnabled && !isAudioUnlocked;
-    if (needsSound) {
-      stepRef.current = 'sound-gate';
-      setStep('sound-gate');
-      if (data.revealStartedAt && data.gender) {
-        pendingEventRef.current = { ...data, receivedAt: Date.now() };
-        setPendingReveal(true);
-      }
-    } else {
-      stepRef.current = 'ready';
-      setStep('ready');
-      if (data.revealStartedAt && data.gender) {
-        openingTimeoutRef.current = setTimeout(() => handleRevealStartedRef.current?.(data), 0);
-      }
+    // Individual or Synced mode: land immediately on Ready / Get ready with zero blocking sound popup
+    stepRef.current = 'ready';
+    setStep('ready');
+    if (data.revealStartedAt && data.gender) {
+      openingTimeoutRef.current = setTimeout(() => handleRevealStartedRef.current?.(data), 0);
     }
   };
 
@@ -1238,76 +1231,63 @@ function RevealPage() {
     );
   }
 
-  // Sound Gate
-  if (step === 'sound-gate') {
-    const handleEnableSound = () => {
-      if (enablingSound) return;
-      setEnablingSound(true);
-      unlockAudio();
-      primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
-      setTimeout(() => {
-        setEnablingSound(false);
-        if (pendingReveal) {
-          setPendingReveal(false);
-          stepRef.current = 'ready';
-          setStep('ready');
-          handleRevealStartedRef.current?.(pendingEventRef.current);
-        } else {
-          setStep('ready');
-        }
-      }, 50);
-    };
+  // Non-blocking top-right Google/YouTube style Sound Toggle Pill (never blocks page load!)
+  const renderSoundPill = (isPassiveScreen = false) => {
+    if (!hostHasSound) return null;
+    const isMuted = !preferences.soundEnabled;
+    const needsTapToEnable = !isMuted && isPassiveScreen && !isAudioUnlocked;
 
-    const handleContinueSilent = () => {
-      setPreferences(prev => ({ ...prev, soundEnabled: false }));
-      if (pendingReveal) {
-        setPendingReveal(false);
-        stepRef.current = 'ready';
-        setStep('ready');
-        openingTimeoutRef.current = setTimeout(() => handleRevealStartedRef.current?.(pendingEventRef.current), 0);
+    const handleToggle = () => {
+      if (isMuted) {
+        setPreferences(prev => ({ ...prev, soundEnabled: true }));
+        unlockAudio();
+        primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
+        if (stepRef.current === 'reveal') playCelebration(celebrationAudioUrl);
+      } else if (needsTapToEnable) {
+        unlockAudio();
+        primeAudioPlayback(countdownAudioUrl, celebrationAudioUrl);
+        if (stepRef.current === 'reveal') playCelebration(celebrationAudioUrl);
       } else {
-        setStep('ready');
+        setPreferences(prev => ({ ...prev, soundEnabled: false }));
+        stopAudio();
       }
     };
 
     return (
-      <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4">
-        <PreviewBadge isPreviewMode={isPreviewMode} />
-        <motion.div
-          className="relative z-10 w-full max-w-xs"
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.25 }}
-        >
-          <div className="bg-white/10 backdrop-blur-xl rounded-3xl border border-white/15 shadow-2xl p-6 text-center">
-            <div className="w-12 h-12 mx-auto mb-4 rounded-2xl bg-amber-400/20 border border-amber-400/35 flex items-center justify-center text-amber-300">
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-              </svg>
-            </div>
-            <h2 className="text-lg font-bold text-white mb-1">Enable Sound?</h2>
-            <p className="text-white/55 text-sm mb-5">For the drumroll &amp; celebration music</p>
-            <div className="flex gap-2">
-              <button
-                className="flex-1 py-2.5 px-4 rounded-full font-medium text-sm text-white/70 hover:text-white hover:bg-white/10 transition-all disabled:opacity-40"
-                onClick={handleContinueSilent}
-                disabled={enablingSound}
-              >
-                Stay muted
-              </button>
-              <button
-                className="flex-1 py-2.5 px-4 rounded-full font-semibold text-sm text-slate-900 bg-white hover:bg-slate-100 transition-all disabled:opacity-70"
-                onClick={handleEnableSound}
-                disabled={enablingSound}
-              >
-                {enablingSound ? 'Enabling…' : 'Enable sound'}
-              </button>
-            </div>
-          </div>
-        </motion.div>
-      </div>
+      <button
+        type="button"
+        data-sound-toggle="true"
+        onClick={handleToggle}
+        aria-label={isMuted ? 'Unmute sound' : needsTapToEnable ? 'Enable sound' : 'Mute sound'}
+        aria-pressed={!isMuted}
+        style={{ top: 'max(1rem, calc(env(safe-area-inset-top) + 0.5rem))' }}
+        className={`fixed right-4 sm:right-6 z-40 h-9 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 shadow-lg transition-colors select-none ${
+          needsTapToEnable
+            ? 'bg-amber-400 text-slate-950 border-amber-300 hover:bg-amber-300'
+            : isMuted
+              ? 'bg-slate-950/75 text-white/70 border-white/15 hover:text-white hover:bg-slate-950/90'
+              : 'bg-slate-950/70 text-white/90 border-white/20 hover:bg-slate-950/85'
+        }`}
+      >
+        {isMuted ? (
+          <>
+            <VolumeOffIcon className="w-3.5 h-3.5 text-white/60 shrink-0" />
+            <span>Muted</span>
+          </>
+        ) : needsTapToEnable ? (
+          <>
+            <VolumeOnIcon className="w-3.5 h-3.5 text-slate-950 shrink-0" />
+            <span>Enable sound</span>
+          </>
+        ) : (
+          <>
+            <VolumeOnIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>Sound on</span>
+          </>
+        )}
+      </button>
     );
-  }
+  };
 
   // Scheduled Countdown Waiting Lobby (Google/Apple minimalist mobile-first hierarchy)
   if (step === 'scheduled-lobby') {
@@ -1317,7 +1297,7 @@ function RevealPage() {
 
     return (
       <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-8 sm:py-12">
-        <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={!isPreviewMode} />
+        <HeartReactions hearts={hearts} reactors={reactors} onSendHeart={sendHeart} enabled={!isPreviewMode} />
 
         <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" style={COSMIC_AURORA_STYLE} />
         <div className="stars" />
@@ -1469,6 +1449,7 @@ function RevealPage() {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  data-reveal-trigger="true"
                   disabled={loading}
                   onClick={() => startReveal({ forceStart: true })}
                   className="py-2.5 px-3 rounded-full bg-white text-slate-900 font-semibold text-xs hover:bg-slate-100 shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap"
@@ -1504,7 +1485,8 @@ function RevealPage() {
     return (
       <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
         <PreviewBadge isPreviewMode={isPreviewMode} />
-        <HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isSharedLive} />
+        {renderSoundPill(!showHostView)}
+        <HeartReactions hearts={hearts} reactors={reactors} onSendHeart={sendHeart} enabled={isSharedLive} />
 
         <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" style={COSMIC_AURORA_STYLE} />
         <div className="stars" />
@@ -1543,17 +1525,20 @@ function RevealPage() {
               </p>
             </div>
 
-            {isSynced && (viewerCount > 1 || roomGuests.length > 0) && (
-              <div className="space-y-2">
+            {isSynced && (viewerCount > 1 || roomGuests.length > 0 || isHost) && (
+              <div className="space-y-2.5">
                 {viewerCount > 1 && (
                   <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 sm:backdrop-blur-md rounded-full px-4 py-1.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-white/85 text-sm font-medium">
-                      {viewerCount - 1} {viewerCount - 1 === 1 ? 'guest is' : 'guests are'} watching
+                    <span className="text-white/85 text-sm font-medium tabular-nums">
+                      {viewerCount} watching live
                     </span>
                   </div>
                 )}
                 <RoomGuestsPills names={roomGuests} totalViewers={viewerCount} />
+                {isHost && !isPreviewMode && (
+                  <GuestNameChip name={guestName} onSave={handleSaveGuestName} />
+                )}
               </div>
             )}
 
@@ -1574,6 +1559,7 @@ function RevealPage() {
 
             <div>
               <button
+                data-reveal-trigger="true"
                 className="group relative overflow-hidden bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 text-slate-950 font-extrabold py-4 px-10 text-lg sm:py-4.5 sm:px-12 sm:text-xl rounded-full shadow-[0_14px_40px_-8px_rgba(251,191,36,0.55)] ring-1 ring-white/40 hover:shadow-[0_18px_50px_-6px_rgba(251,191,36,0.7)] transition-all hover:scale-[1.03] active:scale-[0.98] disabled:opacity-50"
                 onClick={() => startReveal()}
                 disabled={loading}
@@ -1661,8 +1647,8 @@ function RevealPage() {
                 {viewerCount > 1 && (
                   <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 rounded-full px-4 py-1.5">
                     <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-white/80 text-sm">
-                      Watching with {viewerCount - 1} {viewerCount - 1 === 1 ? 'other' : 'others'}
+                    <span className="text-white/85 text-sm font-medium tabular-nums">
+                      {viewerCount} watching live
                     </span>
                   </div>
                 )}
@@ -1705,6 +1691,7 @@ function RevealPage() {
     return (
       <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center">
         <PreviewBadge isPreviewMode={isPreviewMode} />
+        {renderSoundPill(true)}
         <div className="absolute inset-0 bg-gradient-to-br from-purple-950 via-[#0b1020] to-[#0b1020]" />
         <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" style={COSMIC_AURORA_STYLE} />
         <div className="relative z-10 text-center">
@@ -1727,7 +1714,12 @@ function RevealPage() {
         openingBg={backgrounds.opening}
         balloonPositions={balloonPositions}
         particlePositions={particlePositions}
-        badge={<PreviewBadge isPreviewMode={isPreviewMode} />}
+        badge={
+          <>
+            <PreviewBadge isPreviewMode={isPreviewMode} />
+            {renderSoundPill(true)}
+          </>
+        }
       />
     );
   }
@@ -1766,8 +1758,13 @@ function RevealPage() {
         girlIconKey={preferences.girlEmoji || '👧'}
         bgClass={backgrounds.main}
         glowClass={backgrounds.glow}
-        badge={<PreviewBadge isPreviewMode={isPreviewMode} />}
-        reactions={<HeartReactions hearts={hearts} onSendHeart={sendHeart} enabled={isLiveRoom} />}
+        badge={
+          <>
+            <PreviewBadge isPreviewMode={isPreviewMode} />
+            {renderSoundPill(true)}
+          </>
+        }
+        reactions={<HeartReactions hearts={hearts} reactors={reactors} onSendHeart={sendHeart} enabled={isLiveRoom} />}
         liveBadge={liveViewerPill}
         pollResult={
           winningPct !== null

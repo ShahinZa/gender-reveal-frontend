@@ -31,7 +31,14 @@ const INTENSITY_ICONS = {
 };
 
 const RevealSettings = forwardRef(function RevealSettings(
-  { isGenderSet = false, canEditBabyCount = false, defaultModeOnNew = null, revealCode, onStateChange },
+  {
+    isGenderSet = false,
+    canEditBabyCount = false,
+    hideBabyCount = false,
+    defaultModeOnNew = null,
+    revealCode,
+    onStateChange,
+  },
   ref
 ) {
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
@@ -425,7 +432,9 @@ const RevealSettings = forwardRef(function RevealSettings(
           <div className="min-w-0">
             <h3 className="text-slate-900 dark:text-white font-bold text-base">Customize The Big Reveal</h3>
             <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
-              Animation style, theme, twins/triplets, voting, music, and emojis.
+              {hideBabyCount
+                ? 'Animation style, theme, voting, music, and emojis.'
+                : 'Animation style, theme, twins/triplets, voting, music, and emojis.'}
             </p>
           </div>
         </div>
@@ -537,43 +546,45 @@ const RevealSettings = forwardRef(function RevealSettings(
             </div>
           </div>
 
-          {/* Number of Babies (Single / Twins / Triplets) */}
-          <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <label className="text-slate-800 dark:text-slate-200 text-sm font-semibold">How many babies?</label>
-              {babyCountDisabled && (
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">Locked once Secret Keeper submits</span>
-              )}
+          {/* Number of Babies (hidden in Secret Keeper mode since the Secret Keeper selects 1 Baby / Twins / Triplets on their private link) */}
+          {!hideBabyCount && (
+            <div>
+              <div className="flex items-center justify-between mb-2.5">
+                <label className="text-slate-800 dark:text-slate-200 text-sm font-semibold">How many babies?</label>
+                {babyCountDisabled && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Locked once gender is set</span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                {BABY_COUNT_OPTIONS.map(opt => {
+                  const active = (preferences.babyCount || 1) === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={babyCountDisabled}
+                      onClick={() => handleChange('babyCount', opt.value)}
+                      aria-pressed={active}
+                      className={`py-3 px-3 rounded-2xl border-2 text-center transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
+                        active
+                          ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-950 dark:text-indigo-100 font-semibold'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <BabyCountIcon
+                        count={opt.value}
+                        className={`w-6 h-6 mx-auto mb-1.5 ${active ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-500 dark:text-slate-400'}`}
+                      />
+                      <span className="text-xs sm:text-sm">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-slate-500 dark:text-slate-400 text-xs mt-1.5">
+                Twins and triplets support mixed Boy &amp; Girl combinations too.
+              </p>
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {BABY_COUNT_OPTIONS.map(opt => {
-                const active = (preferences.babyCount || 1) === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={babyCountDisabled}
-                    onClick={() => handleChange('babyCount', opt.value)}
-                    aria-pressed={active}
-                    className={`py-3 px-3 rounded-2xl border-2 text-center transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
-                      active
-                        ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-950 dark:text-indigo-100 font-semibold'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
-                    }`}
-                  >
-                    <BabyCountIcon
-                      count={opt.value}
-                      className={`w-6 h-6 mx-auto mb-1.5 ${active ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-500 dark:text-slate-400'}`}
-                    />
-                    <span className="text-xs sm:text-sm">{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-slate-500 dark:text-slate-400 text-xs mt-1.5">
-              Twins and triplets support mixed Boy &amp; Girl combinations too.
-            </p>
-          </div>
+          )}
 
           {/* Guest Voting Toggle */}
           <div>

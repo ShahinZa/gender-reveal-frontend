@@ -64,8 +64,9 @@ function Dashboard() {
     retryAuth,
   } = useAuth();
 
-  // Setup mode tab: 'surprise' (Secret Keeper) or 'known' (I already know)
-  const initialIntent = searchParams.get('intent') === 'known' ? 'known' : 'surprise';
+  // Setup mode tab: null (user must choose first!) unless explicitly routed with ?intent=known|surprise
+  const urlIntent = searchParams.get('intent');
+  const initialIntent = urlIntent === 'known' ? 'known' : urlIntent === 'surprise' ? 'surprise' : null;
   const [setupPath, setSetupPath] = useState(initialIntent);
 
   // Host direct gender selection state ("We already know")
@@ -216,8 +217,9 @@ function Dashboard() {
       await refreshStatus();
       setConfirmReset(false);
       setHostEditing(false);
+      setSetupPath(null);
       setHostChoices(Array(hostBabyCount).fill(null));
-      setFeedback('Reveal reset. You can pick a new answer or switch to Secret Keeper mode.');
+      setFeedback('Reveal reset. Choose how you want to set up your new reveal below.');
     } catch (err) {
       setHostError(err.message || 'Could not reset reveal');
     } finally {
@@ -768,102 +770,122 @@ function Dashboard() {
           </section>
         ) : (
           <section className="studio-card p-6 sm:p-8 mb-6">
-            {/* Elite Google-style Dual Path Interactive Selector */}
+            {/* Elite Google-style Step 1 Forced-Choice Selector (no pre-selected default!) */}
             {!hostEditing && (
-              <div
-                role="tablist"
-                aria-label="Choose how to set the gender"
-                className="grid grid-cols-2 gap-2.5 sm:gap-3 mb-7"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={setupPath === 'known'}
-                  onClick={() => setSetupPath('known')}
-                  className={`relative text-left rounded-2xl border-2 p-3 sm:p-4 transition-all ${
-                    setupPath === 'known'
-                      ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/75 dark:bg-indigo-950/50 shadow-studio-sm'
-                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-white dark:hover:bg-slate-800/70'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <span
-                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                        setupPath === 'known'
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      <CalendarIcon className="w-4 h-4" />
-                    </span>
-                    {setupPath === 'known' && (
-                      <span className="w-5 h-5 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shrink-0">
-                        <CheckIcon className="w-3 h-3" />
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`block font-display font-bold text-xs sm:text-sm leading-snug ${
-                      setupPath === 'known'
-                        ? 'text-indigo-950 dark:text-white'
-                        : 'text-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    I already know
+              <div className={setupPath ? 'mb-7' : ''}>
+                <div className="text-center mb-5">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200/80 dark:border-indigo-800/80 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-700 dark:text-indigo-300 mb-2.5">
+                    Step 1 · Choose first
                   </span>
-                  <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                    Pick gender &amp; schedule your party
-                  </span>
-                </button>
+                  <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-1">
+                    Do you already know the baby&apos;s gender?
+                  </h2>
+                  <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm max-w-md mx-auto">
+                    {setupPath
+                      ? 'You can switch paths anytime before the reveal is locked in.'
+                      : 'Select one option below to continue setting up your reveal.'}
+                  </p>
+                </div>
 
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={setupPath === 'surprise'}
-                  onClick={() => setSetupPath('surprise')}
-                  className={`relative text-left rounded-2xl border-2 p-3 sm:p-4 transition-all ${
-                    setupPath === 'surprise'
-                      ? 'border-pink-500 dark:border-pink-400 bg-pink-50/70 dark:bg-pink-950/45 shadow-studio-sm'
-                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-white dark:hover:bg-slate-800/70'
-                  }`}
+                <div
+                  role="tablist"
+                  aria-label="Choose how to set the gender"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3"
                 >
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <span
-                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                        setupPath === 'surprise'
-                          ? 'bg-pink-600 text-white shadow-sm'
-                          : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      <ShieldLockIcon className="w-4 h-4" />
-                    </span>
-                    {setupPath === 'surprise' && (
-                      <span className="w-5 h-5 rounded-full bg-pink-600 dark:bg-pink-500 text-white flex items-center justify-center shrink-0">
-                        <CheckIcon className="w-3 h-3" />
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`block font-display font-bold text-xs sm:text-sm leading-snug ${
-                      setupPath === 'surprise'
-                        ? 'text-pink-950 dark:text-white'
-                        : 'text-slate-800 dark:text-slate-200'
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={setupPath === 'known'}
+                    onClick={() => setSetupPath('known')}
+                    className={`relative text-left rounded-2xl border-2 p-4 transition-all ${
+                      setupPath === 'known'
+                        ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/75 dark:bg-indigo-950/50 shadow-studio-sm'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-white dark:hover:bg-slate-800/70'
                     }`}
                   >
-                    Keep it a secret from me
-                  </span>
-                  <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                    Doctor or friend locks it privately
-                  </span>
-                </button>
+                    <div className="flex items-start justify-between gap-2 mb-2.5">
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                          setupPath === 'known'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 border border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <CalendarIcon className="w-4 h-4" />
+                      </span>
+                      {setupPath === 'known' ? (
+                        <span className="w-5 h-5 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shrink-0">
+                          <CheckIcon className="w-3 h-3" />
+                        </span>
+                      ) : (
+                        <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-300">Select →</span>
+                      )}
+                    </div>
+                    <span
+                      className={`block font-display font-bold text-sm leading-snug ${
+                        setupPath === 'known'
+                          ? 'text-indigo-950 dark:text-white'
+                          : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      I already know
+                    </span>
+                    <span className="block text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                      Pick Boy, Girl, or Twins yourself and schedule a live reveal party for friends &amp; family.
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={setupPath === 'surprise'}
+                    onClick={() => setSetupPath('surprise')}
+                    className={`relative text-left rounded-2xl border-2 p-4 transition-all ${
+                      setupPath === 'surprise'
+                        ? 'border-pink-500 dark:border-pink-400 bg-pink-50/70 dark:bg-pink-950/45 shadow-studio-sm'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-pink-300 dark:hover:border-pink-700 hover:bg-white dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2 mb-2.5">
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                          setupPath === 'surprise'
+                            ? 'bg-pink-600 text-white shadow-sm'
+                            : 'bg-white dark:bg-slate-800 text-pink-600 dark:text-pink-300 border border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <ShieldLockIcon className="w-4 h-4" />
+                      </span>
+                      {setupPath === 'surprise' ? (
+                        <span className="w-5 h-5 rounded-full bg-pink-600 dark:bg-pink-500 text-white flex items-center justify-center shrink-0">
+                          <CheckIcon className="w-3 h-3" />
+                        </span>
+                      ) : (
+                        <span className="text-xs font-semibold text-pink-600 dark:text-pink-300">Select →</span>
+                      )}
+                    </div>
+                    <span
+                      className={`block font-display font-bold text-sm leading-snug ${
+                        setupPath === 'surprise'
+                          ? 'text-pink-950 dark:text-white'
+                          : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      Keep it a secret from me
+                    </span>
+                    <span className="block text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                      Send a private link to your doctor, clinic, or friend so it stays a surprise for you too.
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
 
             {setupPath === 'known' || hostEditing ? (
-              <div>
+              <div className="pt-5 border-t border-slate-100 dark:border-slate-800 animate-fade-in">
                 <div className="text-center mb-6">
                   <span className="inline-block text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400 mb-1.5">
-                    {hostEditing ? 'Update your answer' : 'Step 1 · Set the surprise'}
+                    {hostEditing ? 'Update your answer' : 'Step 2 · Set the surprise'}
                   </span>
                   <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-1.5">
                     {hostEditing ? 'Choose the updated gender' : 'Pick the gender to reveal to your guests'}
@@ -1008,18 +1030,19 @@ function Dashboard() {
                   </button>
                 </div>
               </div>
-            ) : (
+            ) : setupPath === 'surprise' ? (
               /* Secret Keeper Flow */
-              <div className="text-center">
+              <div className="text-center pt-5 border-t border-slate-100 dark:border-slate-800 animate-fade-in">
                 <span className="inline-block text-[11px] font-bold uppercase tracking-[0.14em] text-pink-600 dark:text-pink-400 mb-1.5">
-                  Step 1 · Secret Keeper
+                  Step 2 · Secret Keeper
                 </span>
                 <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-2">
                   Send this to your secret keeper
                 </h2>
                 <p className="text-slate-600 dark:text-slate-300 text-sm mb-6 max-w-md mx-auto leading-relaxed">
-                  Send this private link to your doctor, clinic, or a trusted friend. They choose{' '}
-                  <strong className="text-slate-900 dark:text-white">Boy</strong> or <strong className="text-slate-900 dark:text-white">Girl</strong> (or Twins/Triplets), and it stays hidden from you too.
+                  Send this private link to your doctor, clinic, or a trusted friend. They can pick{' '}
+                  <strong className="text-slate-900 dark:text-white">1 Baby, Twins, or Triplets</strong> and choose{' '}
+                  <strong className="text-slate-900 dark:text-white">Boy</strong> or <strong className="text-slate-900 dark:text-white">Girl</strong>, keeping it hidden from you too.
                 </p>
 
                 <div className="flex flex-col items-stretch gap-3 max-w-md mx-auto">
@@ -1088,7 +1111,7 @@ function Dashboard() {
                   </button>
                 </div>
               </div>
-            )}
+            ) : null}
           </section>
         )}
 
@@ -1492,28 +1515,32 @@ function Dashboard() {
                               <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                                 {row.count} {row.count === 1 ? 'vote' : 'votes'}
                               </p>
-                              {Array.isArray(votesData.voters?.[row.id]) && votesData.voters[row.id].length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-black/5 dark:border-white/10">
-                                  {votesData.voters[row.id].slice(0, 6).map((name, idx) => (
-                                    <span
-                                      key={`${name}-${idx}`}
-                                      className="rounded-full bg-white/80 dark:bg-slate-900/70 border border-black/10 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate max-w-[110px]"
-                                    >
-                                      {name}
-                                    </span>
-                                  ))}
-                                  {votesData.voters[row.id].length > 6 && (
-                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 px-1">
-                                      +{votesData.voters[row.id].length - 6} more
-                                    </span>
-                                  )}
-                                  {row.count > votesData.voters[row.id].length && (
-                                    <span className="rounded-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                                      {row.count - votesData.voters[row.id].length} anonymous
-                                    </span>
-                                  )}
-                                </div>
-                              )}
+                              {row.count > 0 && (() => {
+                                const namedVoters = Array.isArray(votesData.voters?.[row.id]) ? votesData.voters[row.id] : [];
+                                const anonCount = Math.max(0, row.count - namedVoters.length);
+                                return (
+                                  <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-black/5 dark:border-white/10">
+                                    {namedVoters.slice(0, 6).map((name, idx) => (
+                                      <span
+                                        key={`${name}-${idx}`}
+                                        className="rounded-full bg-white/80 dark:bg-slate-900/70 border border-black/10 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate max-w-[110px]"
+                                      >
+                                        {name}
+                                      </span>
+                                    ))}
+                                    {namedVoters.length > 6 && (
+                                      <span className="text-[10px] text-slate-500 dark:text-slate-400 px-1">
+                                        +{namedVoters.length - 6} more
+                                      </span>
+                                    )}
+                                    {anonCount > 0 && (
+                                      <span className="rounded-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                                        {anonCount} anonymous
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           );
                         })}
@@ -1582,6 +1609,7 @@ function Dashboard() {
             ref={revealSettingsRef}
             isGenderSet={status?.isSet}
             canEditBabyCount={status?.setBy === 'host' && !status?.isRevealed}
+            hideBabyCount={setupPath === 'surprise' || status?.setBy === 'keeper'}
             defaultModeOnNew={searchParams.get('intent') === 'known' ? 'scheduled' : null}
             revealCode={user?.revealCode}
             onStateChange={setRevealState}

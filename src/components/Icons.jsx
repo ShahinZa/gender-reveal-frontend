@@ -244,6 +244,13 @@ export const VolumeOnIcon = ({ className = 'w-4 h-4' }) => (
   </svg>
 );
 
+export const VolumeOffIcon = ({ className = 'w-4 h-4' }) => (
+  <svg {...base(className)}>
+    <path d="M11 5L6 9H2v6h4l5 4V5z" />
+    <path d="M22 9l-6 6M16 9l6 6" />
+  </svg>
+);
+
 export const PlayIcon = ({ className = 'w-4 h-4' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M6.5 4.8a1 1 0 011.5-.86l11.5 7.2a1 1 0 010 1.72l-11.5 7.2a1 1 0 01-1.5-.86V4.8z" />

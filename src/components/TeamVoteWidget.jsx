@@ -103,7 +103,7 @@ const TeamVoteWidget = ({
                   </div>
                   <span className="text-xs font-bold text-white tabular-nums shrink-0">{pct}%</span>
                 </div>
-                {voterNames.length > 0 && (
+                {(voterNames.length > 0 || (Boolean(votes?.voters) && count > 0)) && (
                   <div className="flex flex-wrap gap-1 pt-0.5">
                     {voterNames.slice(0, 4).map((name, idx) => (
                       <span
@@ -194,26 +194,31 @@ const TeamVoteWidget = ({
               {total > 0 && (
                 <span className="block text-[11px] font-semibold text-white/70 mt-0.5 tabular-nums">{pct}%</span>
               )}
-              {Array.isArray(votes?.voters?.[opt.id]) && votes.voters[opt.id].length > 0 && (
-                <span className="mt-1.5 flex flex-wrap items-center justify-center gap-1">
-                  {votes.voters[opt.id].slice(0, 3).map((name, idx) => (
-                    <span
-                      key={`${name}-${idx}`}
-                      className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/85 truncate max-w-[82px]"
-                    >
-                      {name}
-                    </span>
-                  ))}
-                  {votes.voters[opt.id].length > 3 && (
-                    <span className="text-[10px] text-white/55">+{votes.voters[opt.id].length - 3}</span>
-                  )}
-                  {count > votes.voters[opt.id].length && (
-                    <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-white/60 tabular-nums">
-                      {count - votes.voters[opt.id].length} anon
-                    </span>
-                  )}
-                </span>
-              )}
+              {(() => {
+                const voterNames = Array.isArray(votes?.voters?.[opt.id]) ? votes.voters[opt.id] : [];
+                const anonCount = Math.max(0, count - voterNames.length);
+                if (voterNames.length === 0 && !(Boolean(votes?.voters) && anonCount > 0)) return null;
+                return (
+                  <span className="mt-1.5 flex flex-wrap items-center justify-center gap-1">
+                    {voterNames.slice(0, 3).map((name, idx) => (
+                      <span
+                        key={`${name}-${idx}`}
+                        className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/85 truncate max-w-[82px]"
+                      >
+                        {name}
+                      </span>
+                    ))}
+                    {voterNames.length > 3 && (
+                      <span className="text-[10px] text-white/55">+{voterNames.length - 3}</span>
+                    )}
+                    {anonCount > 0 && (
+                      <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-white/60 tabular-nums">
+                        {anonCount} anon
+                      </span>
+                    )}
+                  </span>
+                );
+              })()}
             </button>
           );
         })}

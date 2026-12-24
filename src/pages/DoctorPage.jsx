@@ -9,8 +9,9 @@ import {
   AlertTriangleIcon,
   ShieldLockIcon,
   GenderEmblemIcon,
+  BabyCountIcon,
 } from '../components/Icons';
-import { summarizeGenderOutcome } from '../constants/revealThemes';
+import { BABY_COUNT_OPTIONS, summarizeGenderOutcome } from '../constants/revealThemes';
 
 function DoctorPage() {
   const { code } = useParams();
@@ -55,6 +56,11 @@ function DoctorPage() {
     }
   };
 
+  const handleBabyCountChange = nextCount => {
+    setBabyCount(nextCount);
+    setSelectedGenders(Array(nextCount).fill(null));
+  };
+
   const handleSingleSelect = gender => {
     setSelectedGenders([gender]);
     setStep('confirm');
@@ -78,8 +84,7 @@ function DoctorPage() {
     setLoading(true);
     setError('');
     try {
-      const payload = babyCount === 1 ? selectedGenders[0] : selectedGenders;
-      await genderService.setGender(code, payload);
+      await genderService.setGender(code, selectedGenders);
       setStep('success');
     } catch (err) {
       setError(err.message || 'Failed to save');
@@ -176,7 +181,35 @@ function DoctorPage() {
               : `Select the gender for each ${babyCount === 2 ? 'twin' : 'triplet'}`}
           </h1>
 
-          {forLabel && <p className="text-slate-500 dark:text-slate-400 text-sm mb-6">{forLabel}</p>}
+          {forLabel && <p className="text-slate-500 dark:text-slate-400 text-sm mb-5">{forLabel}</p>}
+
+          {/* Secret Keeper chooses 1 Baby, Twins, or Triplets directly on this screen */}
+          <div className="mb-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400 mb-2">
+              How many babies?
+            </p>
+            <div role="group" aria-label="How many babies?" className="flex flex-wrap items-center justify-center gap-2">
+              {BABY_COUNT_OPTIONS.map(opt => {
+                const active = babyCount === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleBabyCountChange(opt.value)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border transition-all ${
+                      active
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-sm'
+                        : 'bg-white dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <BabyCountIcon count={opt.value} className="w-4 h-4" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {babyCount === 1 ? (
             <div className="grid grid-cols-2 gap-4 my-6">

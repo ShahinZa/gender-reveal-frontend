@@ -56,6 +56,8 @@ export default function useAudio() {
     if (audio.dataset.source !== src) {
       audio.dataset.source = src;
       audio.dataset.fallback = 'false';
+      audio.dataset.primed = 'false';
+      audio.dataset.priming = 'false';
       audio.src = src;
       setStatus(prev => ({ ...prev, [type]: 'loading' }));
       audio.load();
@@ -86,19 +88,32 @@ export default function useAudio() {
         ['celebration', celebrationUrl],
       ]) {
         const audio = ensure(type, url);
-        if (audio.dataset.primed === 'true' || audio.dataset.playing === 'true') continue;
+        if (
+          audio.dataset.primed === 'true' ||
+          audio.dataset.priming === 'true' ||
+          audio.dataset.playing === 'true'
+        ) {
+          continue;
+        }
+        audio.dataset.priming = 'true';
         audio.muted = true;
         audio
           .play()
           .then(() => {
+            audio.dataset.priming = 'false';
+            audio.dataset.primed = 'true';
             if (audio.dataset.playing !== 'true') {
               audio.pause();
-              audio.currentTime = 0;
+              try {
+                audio.currentTime = 0;
+              } catch {
+                // Ignore seek before metadata is loaded (WebKit)
+              }
             }
             audio.muted = false;
-            audio.dataset.primed = 'true';
           })
           .catch(() => {
+            audio.dataset.priming = 'false';
             audio.muted = false;
           });
       }
@@ -134,7 +149,28 @@ export default function useAudio() {
       }
 
       if (!unlocked.current) return;
-      audio.play().catch(() => setStatus(prev => ({ ...prev, [type]: 'error' })));
+      const attemptPlay = (canRetry = true) => {
+        audio.play().catch(err => {
+          if (canRetry && err?.name === 'AbortError' && audio.dataset.playing === 'true') {
+            if (audio.readyState >= 3) {
+              setTimeout(() => {
+                if (audio.dataset.playing === 'true') attemptPlay(false);
+              }, 0);
+            } else {
+              audio.addEventListener(
+                'canplay',
+                () => {
+                  if (audio.dataset.playing === 'true') attemptPlay(false);
+                },
+                { once: true }
+              );
+            }
+            return;
+          }
+          setStatus(prev => ({ ...prev, [type]: 'error' }));
+        });
+      };
+      attemptPlay(true);
 
       if (duration) {
         const timer = setTimeout(() => {

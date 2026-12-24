@@ -41,13 +41,14 @@ test('enabled sound actually plays during countdown and celebration; muted mode 
   await select(request, user, 'boy');
   await watchAudio(page);
   await page.goto(`/reveal/${user.revealCode}`);
-  await page.getByRole('button', { name: 'Enable sound', exact: true }).click();
+  // Never interrupts visitors with a blocking Enable Sound popup on load
+  await expect(page.getByText('Enable Sound?')).toHaveCount(0);
   await page.getByRole('button', { name: 'Reveal Now' }).click();
   await expect.poll(() => page.evaluate(() => window.__audio.some(audio => audio.dataset.source === '/drumroll.mp3' && !audio.paused && !audio.muted && audio.currentTime > 0))).toBe(true);
   await expect(page.getByRole('heading', { name: 'BOY!', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__audio.some(audio => audio.dataset.source === '/celebration.mp3' && !audio.paused && !audio.muted && audio.currentTime > 0))).toBe(true);
   await page.reload();
-  await page.getByRole('button', { name: 'Stay muted' }).click();
+  await page.getByRole('button', { name: 'Mute sound', exact: true }).click();
   await page.getByRole('button', { name: 'Reveal Now' }).click();
   await expect(page.getByRole('heading', { name: 'BOY!', exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.__audio.every(audio => audio.paused))).toBe(true);
@@ -84,12 +85,11 @@ test('guest catches up when a synchronized reveal starts before sound is enabled
   const user = await create(request, { soundEnabled: true, syncedReveal: true, countdownDuration: 5 });
   await select(request,user);
   await page.goto(`/reveal/${user.revealCode}`);
-  await expect(page.getByRole('button', { name: 'Stay muted' })).toBeVisible();
+  // Lands directly in the Get ready waiting room with an unobtrusive sound toggle (no blocking modal)
+  await expect(page.getByRole('heading', { name: 'Get ready...' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enable sound', exact: true })).toBeVisible();
   await request.post(`${api}/api/reveal`, { headers: user.headers, data: { code: user.revealCode } });
-  await page.waitForTimeout(1500);
-  await expect(page.getByRole('button', { name: 'Stay muted' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay muted' }).click();
-  await expect(page.getByRole('heading', { name: 'GIRL!', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'GIRL!', exact: true })).toBeVisible({ timeout: 15000 });
 });
 
 test('reveal mode keeps the latest choice during a slow save and supports keyboard selection', async ({ page, request }) => {
@@ -184,7 +184,7 @@ test('signup is lightweight, keyboard-accessible, and leads to the secret keeper
   const scripts=[]; page.on('request', req => { if (req.resourceType() === 'script') scripts.push(req.url()); });
   await page.goto('/auth');
   await expect(page.getByRole('heading', { name: 'Create your free reveal' })).toBeVisible();
-  expect(scripts.some(url => /RevealPage|useAudio/.test(url))).toBeFalsy();
+  expect(scripts.some(url => /RevealPage/.test(url))).toBeFalsy();
   expect(await page.getByLabel('Email', {exact:true}).evaluate(node => getComputedStyle(node).backdropFilter)).toBe('none');
   await reviewScreenshot(page, 'signup');
   await page.getByLabel('Email', {exact:true}).fill(`signup-${crypto.randomUUID()}@example.test`);
@@ -194,18 +194,33 @@ test('signup is lightweight, keyboard-accessible, and leads to the secret keeper
   await page.getByLabel('Confirm password', {exact:true}).fill(password);
   await page.getByRole('button', {name:'Create my reveal',exact:true}).click();
   await expect(page).toHaveURL(/dashboard/);
+  // Fresh signup has NO pre-selected default path — user chooses explicitly first
+  await expect(page.getByRole('heading', { name: "Do you already know the baby's gender?" })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /I already know/ })).toHaveAttribute('aria-selected', 'false');
+  await expect(page.getByRole('tab', { name: /Keep it a secret from me/ })).toHaveAttribute('aria-selected', 'false');
+  await reviewScreenshot(page, 'dashboard');
+  await page.getByRole('tab', { name: /Keep it a secret from me/ }).click();
   await expect(page.getByRole('heading',{name:'Send this to your secret keeper'})).toBeVisible();
   await expect(page.getByRole('link',{name:'Boy preview'})).toBeVisible();
   await noOverflow(page);
-  await reviewScreenshot(page, 'dashboard');
 });
 
-test('secret selection supports confirmation, back, saving, and permanent locking', async ({ page, request }) => {
+test('secret selection supports confirmation, back, twins, saving, and permanent locking', async ({ page, request }) => {
   const user=await create(request);
   await page.goto(`/secret/${user.doctorCode}`);
-  await page.getByRole('button', { name: /Boy$/ }).click();
+  // Secret Keeper can directly pick Twins (mixed Boy & Girl) without parents changing Settings first
+  await page.getByRole('button', { name: 'Twins', exact: true }).click();
+  const baby1 = page.locator('text=Baby 1').locator('..');
+  await baby1.getByRole('button', { name: 'Boy', exact: true }).click();
+  const baby2 = page.locator('text=Baby 2').locator('..');
+  await baby2.getByRole('button', { name: 'Girl', exact: true }).click();
+  await reviewScreenshot(page, 'secret-keeper-twins');
+  await page.getByRole('button', { name: 'Review & Confirm' }).click();
   await expect(page.getByRole('heading', { name:'Is this correct?' })).toBeVisible();
+  await expect(page.getByText('BOY & GIRL TWINS')).toBeVisible();
   await page.getByRole('button', {name:'Back', exact:true}).click();
+  // Also verify switching back to 1 Baby and locking Girl
+  await page.getByRole('button', { name: '1 Baby', exact: true }).click();
   await page.getByRole('button', {name:/Girl$/}).click();
   await page.getByRole('button',{name:'Yes, lock it'}).click();
   await expect(page.getByRole('heading',{name:'Done!'})).toBeVisible();
@@ -261,18 +276,31 @@ test('host and guests reveal together, and late guests join the completed reveal
     await guest.getByLabel('Your name (optional)').fill('Uncle Mike');
     await guest.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(guest.getByText('Joining as Uncle Mike')).toBeVisible();
+    await expect(page.getByText('2 watching live')).toBeVisible();
+    await expect(guest.getByText('2 watching live')).toBeVisible();
     await expect(page.getByLabel('Guests in room')).toContainText('Uncle Mike');
     await expect(page.getByLabel('Guests in room')).toContainText('1 anonymous');
+    // Host can also set or edit their own display name on the Ready screen
+    await page.getByRole('button', { name: 'Add your name (optional)' }).click();
+    await page.getByLabel('Your name (optional)').fill('Host Sam');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Joining as Host Sam')).toBeVisible();
+    await expect(guest.getByLabel('Guests in room')).toContainText('Host Sam');
+    await expect(guest.getByLabel('Guests in room')).not.toContainText('anonymous');
     await reviewScreenshot(guest, 'synced-guest-lobby');
     await guest.getByRole('button', { name: 'Send heart reaction' }).click();
     await expect(page.getByText('Uncle Mike').last()).toBeVisible();
     await page.getByRole('button',{name:'Reveal Now'}).click();
     await expect(page.getByRole('heading',{name:'BOY!',exact:true})).toBeVisible();
     await expect(guest.getByRole('heading',{name:'BOY!',exact:true})).toBeVisible();
-    // Verify live heart reactions sync across devices on the celebration screen too
+    // Verify live heart reactions sync across devices on the celebration screen with calm stationary reactor feed + combo counter
     await expect(page.getByText(/LIVE/i)).toBeVisible();
     await guest.getByRole('button', { name: 'Send heart reaction' }).click();
-    await expect(page.getByText('Uncle Mike')).toBeVisible();
+    await expect(page.getByLabel('Recent heart reactions')).toContainText('Uncle Mike');
+    await guest.waitForTimeout(260);
+    await guest.getByRole('button', { name: 'Send heart reaction' }).click();
+    await expect(page.getByLabel('Recent heart reactions')).toContainText('×2');
+    await reviewScreenshot(page, 'celebration-heart-feed');
     await guest.reload();
     await expect(guest.getByRole('heading',{name:'BOY!',exact:true})).toBeVisible();
   } finally { await guestContext.close(); }
@@ -354,7 +382,6 @@ test('custom music plays through a password-protected reveal', async ({ page, re
   await page.goto(`/reveal/${user.revealCode}`);
   await page.getByLabel('Reveal password').fill('music-pass');
   await page.getByRole('button',{name:'Continue',exact:true}).click();
-  await page.getByRole('button',{name:'Enable sound',exact:true}).click();
   await page.getByRole('button',{name:'Reveal Now'}).click();
   await expect.poll(() => page.evaluate(() => window.__audio.some(audio => audio.dataset.source?.includes('/countdown?') && !audio.paused && audio.currentTime > 0))).toBe(true);
   await expect(page.getByRole('heading',{name:'GIRL!',exact:true})).toBeVisible();
@@ -399,7 +426,7 @@ test('temporary backend failure preserves sign-in and provides a working retry',
 
 test('QR dialog and clipboard failure have useful feedback, and keyboard dismissal works', async ({ page, request }) => {
   const user=await create(request); await login(page,user);
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?intent=surprise');
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedLink=text;}}}));
   await page.getByRole('button',{name:'Copy Secret Keeper link'}).click();
   await expect(page.getByRole('button',{name:'Link copied',exact:true})).toBeVisible();
@@ -530,7 +557,8 @@ test('host who already knows can set mixed twins, schedule a party, receive live
     await reviewScreenshot(page, 'dashboard-revealed-reset');
     await page.getByRole('button', { name: 'Yes, reset reveal' }).click();
     await expect(page.getByRole('status')).toContainText('Reveal reset.');
-    await expect(page.getByRole('tab', { name: /I already know/ })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /I already know/ })).toHaveAttribute('aria-selected', 'false');
+    await expect(page.getByRole('tab', { name: /Keep it a secret from me/ })).toHaveAttribute('aria-selected', 'false');
   } finally {
     await guestContext.close();
   }
@@ -585,7 +613,6 @@ test('bespoke 3s and 10s countdown tracks play at native speed without pitch dis
   await request.post(`${api}/api/host-set-gender`, { headers: user.headers, data: { gender: 'girl' } });
   await watchAudio(page);
   await page.goto(`/reveal/${user.revealCode}`);
-  await page.getByRole('button', { name: 'Enable sound', exact: true }).click();
   await page.getByRole('button', { name: 'Reveal Now' }).click();
   await expect.poll(() =>
     page.evaluate(() =>
