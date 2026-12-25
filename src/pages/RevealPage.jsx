@@ -1164,13 +1164,10 @@ function RevealPage() {
     const isScheduled = preferences.revealMode === 'scheduled' && preferences.scheduledAt;
     return (
       <div className="min-h-viewport reveal-stage relative overflow-hidden flex items-center justify-center px-4 py-12">
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 left-10 w-72 h-72 bg-purple-500/15 rounded-full blur-3xl" />
-          <div className="absolute bottom-20 right-10 w-96 h-96 bg-pink-500/15 rounded-full blur-3xl" />
-        </div>
+        <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" style={COSMIC_AURORA_STYLE} />
 
         <div className="relative z-10 w-full max-w-md space-y-5">
-          <div className="bg-white/[0.08] backdrop-blur-xl rounded-3xl border border-white/15 shadow-2xl p-8 text-center">
+          <div className="bg-white/[0.08] sm:backdrop-blur-xl rounded-3xl border border-white/15 shadow-2xl p-8 text-center">
             {preferences.eventTitle && (
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-300 mb-3">
                 {preferences.eventTitle}
@@ -1179,21 +1176,21 @@ function RevealPage() {
             <div className="flex justify-center mb-4 animate-float">
               <GiftBoxIllustration className="w-28 h-28" />
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold text-white mb-2">Not Yet!</h1>
+            <h1 className="text-2xl md:text-3xl font-bold text-white mb-2">Almost ready!</h1>
             <p className="text-white/65 text-sm mb-2">
               {isScheduled
-                ? `Planned for ${formatScheduledDateTime(preferences.scheduledAt)}. Waiting for the secret to be locked in.`
-                : 'The big secret is still being kept.'}
+                ? `Planned for ${formatScheduledDateTime(preferences.scheduledAt)}. Waiting for the answer to be locked in.`
+                : 'Waiting for the answer to be locked in.'}
             </p>
             <p className="text-white/45 text-xs mb-6">
-              Ask your secret keeper to confirm their selection, then check again.
+              Once your Secret Keeper confirms their pick, this page updates automatically.
             </p>
 
             <button
               onClick={checkStatus}
               className="w-full py-3 px-6 rounded-full font-semibold text-sm text-slate-900 bg-white hover:bg-slate-100 transition-all"
             >
-              Check Now
+              Check for updates
             </button>
           </div>
 
@@ -1596,12 +1593,12 @@ function RevealPage() {
                     <VolumeOnIcon className="w-3.5 h-3.5 text-white/55" />
                     <span>
                       {audioStatus === 'loading'
-                        ? 'Loading sounds'
+                        ? 'Loading sound'
                         : audioStatus === 'error'
                           ? 'Sound unavailable (reveal still works)'
                           : audioStatus === 'fallback'
-                            ? 'Using default sounds'
-                            : 'Sounds ready'}
+                            ? 'Using default sound'
+                            : 'Sound ready'}
                     </span>
                   </span>
                 </div>
@@ -1682,7 +1679,7 @@ function RevealPage() {
                 onClick={() => navigate(`/auth?mode=login&redirect=/reveal/${code}`)}
                 className="inline-flex items-center gap-2 text-indigo-300 hover:text-indigo-200 text-sm font-semibold transition-colors"
               >
-                Login to control the reveal
+                Sign in as host
               </button>
             </div>
           </div>

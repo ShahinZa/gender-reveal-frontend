@@ -588,12 +588,12 @@ function Dashboard() {
               {isScheduledMode ? <ClockIcon className="w-6 h-6" /> : <GiftIcon className="w-6 h-6" />}
             </div>
             <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-1.5">
-              {isScheduledMode ? 'Your reveal party is scheduled' : 'The gender is locked in'}
+              {isScheduledMode ? 'Your reveal party is scheduled' : 'Your reveal is ready'}
             </h2>
             <p className="text-slate-600 dark:text-slate-300 text-sm mb-4 max-w-md mx-auto leading-relaxed">
               {isScheduledMode
                 ? `Hidden safely until ${formatScheduledDateTime(revealState.scheduledAt)}. Share your guest link below so friends can vote and add it to their calendar.`
-                : 'It’s encrypted and hidden on screen. When everyone is gathered, open The Big Reveal for the countdown and confetti.'}
+                : 'Your answer is encrypted and hidden on screen. Open your reveal page whenever everyone is ready.'}
             </p>
 
             {/* Quick Set / Change Reveal Date & Time directly inside status card */}
@@ -704,7 +704,7 @@ function Dashboard() {
                   else setFeedback('Your settings haven’t saved yet. Retry the save below before opening your reveal.');
                 }}
               >
-                {isScheduledMode ? 'Open Party Lobby' : 'Open The Big Reveal'}
+                {isScheduledMode ? 'Open Party Lobby' : 'Open Reveal Page'}
               </button>
               {isScheduledMode && (
                 <button
@@ -727,7 +727,7 @@ function Dashboard() {
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-3 border-t border-emerald-200/60 dark:border-emerald-900/60 text-xs text-slate-600 dark:text-slate-400">
               {status?.setBy === 'host' ? (
                 <>
-                  <span>Saved by you (hidden on screen to prevent peeks)</span>
+                  <span>Saved securely (hidden on screen)</span>
                   <button
                     type="button"
                     onClick={() => setHostEditing(true)}
@@ -1224,11 +1224,12 @@ function Dashboard() {
                 onClick={() => setShowQR('reveal')}
                 aria-label="Show guest QR code"
                 title="Show QR Code"
-                className="min-w-11 min-h-11 p-2.5 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center justify-center transition-colors"
+                className="min-h-11 px-3.5 py-2.5 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-colors"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
                 </svg>
+                <span>QR code</span>
               </button>
 
               <button
@@ -1240,15 +1241,16 @@ function Dashboard() {
                 title={passwordEnabled ? 'Manage guest password' : 'Password protect this reveal'}
                 aria-label={passwordEnabled ? 'Manage guest password' : 'Password protect this reveal'}
                 aria-expanded={showPasswordSection}
-                className={`min-w-11 min-h-11 p-2.5 rounded-full border flex items-center justify-center transition-colors ${
+                className={`min-h-11 px-3.5 py-2.5 rounded-full border inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-colors ${
                   passwordEnabled
                     ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
                     : showPasswordSection
                       ? 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white text-white dark:text-slate-900'
-                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
-                <LockIcon className="w-4 h-4" />
+                <LockIcon className="w-4 h-4 shrink-0" />
+                <span>{passwordEnabled ? 'Password on' : 'Password'}</span>
               </button>
             </div>
 

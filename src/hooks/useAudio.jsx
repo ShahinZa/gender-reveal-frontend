@@ -56,7 +56,6 @@ export default function useAudio() {
     if (audio.dataset.source !== src) {
       audio.dataset.source = src;
       audio.dataset.fallback = 'false';
-      audio.dataset.primed = 'false';
       audio.dataset.priming = 'false';
       audio.src = src;
       setStatus(prev => ({ ...prev, [type]: 'loading' }));
@@ -80,7 +79,9 @@ export default function useAudio() {
     }
   }, []);
 
-  // Prime the actual elements on a gesture, before any request or timer.
+  // Prime the actual elements on a user gesture, before any async request or timer.
+  // Keep muted=false with volume=0 during priming so WebKit/Safari lifts its
+  // unmuted-audio playback restriction synchronously inside the user gesture.
   const primeAudioPlayback = useCallback(
     (countdownUrl, celebrationUrl) => {
       for (const [type, url] of [
@@ -96,7 +97,8 @@ export default function useAudio() {
           continue;
         }
         audio.dataset.priming = 'true';
-        audio.muted = true;
+        audio.muted = false;
+        audio.volume = 0;
         audio
           .play()
           .then(() => {
@@ -111,10 +113,12 @@ export default function useAudio() {
               }
             }
             audio.muted = false;
+            audio.volume = 0.85;
           })
           .catch(() => {
             audio.dataset.priming = 'false';
             audio.muted = false;
+            audio.volume = 0.85;
           });
       }
     },
@@ -126,6 +130,7 @@ export default function useAudio() {
       const audio = ensure(type, url);
       audio.dataset.playing = 'true';
       audio.muted = false;
+      audio.volume = 0.85;
       audio.playbackRate = 1;
 
       if (type === 'countdown') {
@@ -135,12 +140,14 @@ export default function useAudio() {
           builtIn && fullDuration && duration && fullDuration > duration
             ? Math.max(0, fullDuration - duration)
             : 0;
-        try {
-          audio.currentTime = seekOffset;
-        } catch {
-          // Ignore seek before metadata is loaded (WebKit)
+        if (Math.abs((audio.currentTime || 0) - seekOffset) > 0.05) {
+          try {
+            audio.currentTime = seekOffset;
+          } catch {
+            // Ignore seek before metadata is loaded (WebKit)
+          }
         }
-      } else {
+      } else if ((audio.currentTime || 0) > 0.05) {
         try {
           audio.currentTime = 0;
         } catch {

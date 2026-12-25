@@ -38,7 +38,7 @@ function PrivacyPolicy() {
             <ul className="space-y-3 text-slate-600 dark:text-slate-300 text-sm sm:text-base leading-relaxed">
               <li><strong className="text-slate-900 dark:text-white">Email &amp; hashed password:</strong> Used strictly to sign in and host your reveal. We do not send marketing emails.</li>
               <li><strong className="text-slate-900 dark:text-white">Encrypted gender selection:</strong> Encrypted at rest and automatically deleted 60 days after your reveal.</li>
-              <li><strong className="text-slate-900 dark:text-white">Anonymous guest votes:</strong> Team Boy / Team Girl predictions use a random browser identifier with no personal information.</li>
+              <li><strong className="text-slate-900 dark:text-white">Guest votes &amp; optional names:</strong> Team Boy / Team Girl predictions use a signed random device cookie to ensure one vote per device, plus an optional display name only if you choose to enter one.</li>
               <li><strong className="text-slate-900 dark:text-white">Essential infrastructure:</strong> Cloudflare and hosting providers may process standard operational logs and security cookies to protect service availability.</li>
             </ul>
           </section>

@@ -164,12 +164,16 @@ test('reveal mode recovers from load and save failures without pretending a chan
 test('home explains the two links, and both demos can be played and closed', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Keep the secret/ })).toBeVisible();
-  await expect(page.getByText('Quick Mini Demo · No Sign-up Needed')).toBeVisible();
-  await expect(page.getByText('Unlock full customization free after sign-up:')).toBeVisible();
+  await expect(page.getByText('Always free · Encrypted · No ads or trackers')).toBeVisible();
+  await expect(page.getByText('Interactive Demo')).toBeVisible();
   const initialSec = await page.getByTestId('demo-clock-sec').textContent();
   await expect.poll(() => page.getByTestId('demo-clock-sec').textContent(), { timeout: 3500 }).not.toBe(initialSec);
   await noOverflow(page);
   await reviewScreenshot(page, 'home');
+  // Verify clean 2-tab How it works switcher works smoothly
+  await page.getByRole('tab', { name: 'If you want a surprise' }).click();
+  await expect(page.getByText('Send your Secret Keeper link')).toBeVisible();
+  await page.getByRole('tab', { name: 'If you already know' }).click();
   for (const gender of ['boy', 'girl']) {
     await page.getByRole('button', { name: `Try ${gender} demo` }).click();
     await expect(page.getByRole('heading', { name: `${gender.toUpperCase()}!`, exact: true })).toBeVisible({ timeout: 15000 });

@@ -360,7 +360,7 @@ function AuthPage() {
 
           {mode === 'register' && (
             <p className="text-slate-500 dark:text-slate-400 text-xs mt-5 leading-relaxed">
-              100% free, encrypted, and zero tracking. You can change your password or delete your account anytime from Account &amp; Security. By signing up, you agree to our{' '}
+              Always free, encrypted, with no ads or trackers. You can change your password or delete your account anytime in Account &amp; Security. By signing up, you agree to our{' '}
               <Link to="/privacy" className="underline hover:text-slate-900 dark:hover:text-white">
                 Privacy Policy
               </Link>{' '}
@@ -374,7 +374,7 @@ function AuthPage() {
 
           {mode === 'login' && (
             <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>Encrypted session · Zero tracking</span>
+              <span>Always free · Encrypted · No trackers</span>
               <button
                 type="button"
                 className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-semibold"

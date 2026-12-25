@@ -484,7 +484,7 @@ const RevealSettings = forwardRef(function RevealSettings(
         <div id="reveal-settings-content" className="px-5 sm:px-6 pb-6 space-y-6 border-t border-slate-100 dark:border-slate-800 pt-5">
           {/* Reveal Animation Style */}
           <div>
-            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Reveal Animation Style</label>
+            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Reveal animation</label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {REVEAL_STYLES.map(style => {
                 const active = (preferences.revealStyle || 'balloons') === style.id;
@@ -519,7 +519,7 @@ const RevealSettings = forwardRef(function RevealSettings(
 
           {/* Color Theme */}
           <div>
-            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Color Theme</label>
+            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Color theme</label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {Object.entries(THEME_COLORS).map(([key, theme]) => {
                 const active = preferences.theme === key;
@@ -592,7 +592,7 @@ const RevealSettings = forwardRef(function RevealSettings(
 
           {/* Guest Voting Toggle */}
           <div>
-            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Guest Voting Poll</label>
+            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Guest voting</label>
             <button
               type="button"
               onClick={() => handleChange('votingEnabled', !preferences.votingEnabled)}
@@ -684,7 +684,7 @@ const RevealSettings = forwardRef(function RevealSettings(
           {/* Countdown Duration */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-2.5">
-              <label className="text-slate-800 dark:text-slate-200 text-sm font-semibold">Countdown Duration</label>
+              <label className="text-slate-800 dark:text-slate-200 text-sm font-semibold">Countdown length</label>
               {preferences.soundEnabled && !preferences.customAudio?.countdown?.fileName && (
                 <button
                   type="button"
@@ -732,7 +732,7 @@ const RevealSettings = forwardRef(function RevealSettings(
 
           {/* Animation Intensity */}
           <div>
-            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Animation Intensity</label>
+            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Confetti amount</label>
             <div className="grid grid-cols-3 gap-2.5">
               {Object.entries(INTENSITY_SETTINGS).map(([key, setting]) => {
                 const active = preferences.animationIntensity === key;
@@ -766,7 +766,7 @@ const RevealSettings = forwardRef(function RevealSettings(
 
           {/* Sound Effects + Custom Audio */}
           <div>
-            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Sound Effects</label>
+            <label className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2.5">Sound &amp; music</label>
             <button
               type="button"
               onClick={() => handleChange('soundEnabled', !preferences.soundEnabled)}
@@ -855,7 +855,7 @@ const RevealSettings = forwardRef(function RevealSettings(
           {/* Custom Celebration Message */}
           <div>
             <label htmlFor="custom-message-input" className="block text-slate-800 dark:text-slate-200 text-sm font-semibold mb-2">
-              Custom Celebration Message <span className="text-slate-400 dark:text-slate-500 font-normal">(optional)</span>
+              Celebration message <span className="text-slate-400 dark:text-slate-500 font-normal">(optional)</span>
             </label>
             <div className="relative">
               <input
@@ -877,7 +877,7 @@ const RevealSettings = forwardRef(function RevealSettings(
           {/* Reveal Emoji & Skin Tone */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-              <label className="text-slate-800 dark:text-slate-200 text-sm font-semibold">Reveal Emoji</label>
+              <label className="text-slate-800 dark:text-slate-200 text-sm font-semibold">Reveal emoji &amp; skin tone</label>
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 Tone:{' '}
                 <strong className="font-semibold text-slate-700 dark:text-slate-200">
