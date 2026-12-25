@@ -201,9 +201,12 @@ test('signup is lightweight, keyboard-accessible, and leads to the secret keeper
   await reviewScreenshot(page, 'dashboard');
   await page.getByRole('tab', { name: /Keep it a secret from me/ }).click();
   await expect(page.getByRole('heading',{name:'Send this to your secret keeper'})).toBeVisible();
-  const keeperVotingGroup = page.getByRole('group', { name: 'Guest voting options if twins or triplets' });
-  await expect(keeperVotingGroup.getByRole('button', { name: /Team Boy · Girl only/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(keeperVotingGroup.getByRole('button', { name: /Show Twin \/ Triplet poll/ })).toHaveAttribute('aria-pressed', 'false');
+  // Step 2 stays clean & uncluttered; voting-style override lives neatly inside Customize The Big Reveal -> Guest Voting Poll
+  await expect(page.getByRole('group', { name: /Guest voting options/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /Customize The Big Reveal/ }).click();
+  const settingsVotingGroup = page.getByRole('group', { name: 'Twins and triplets in voting' });
+  await expect(settingsVotingGroup.getByRole('button', { name: /Team Boy · Girl only/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settingsVotingGroup.getByRole('button', { name: /Show Twin \/ Triplet poll/ })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('link',{name:'Boy preview'})).toBeVisible();
   await noOverflow(page);
 });
@@ -211,12 +214,10 @@ test('signup is lightweight, keyboard-accessible, and leads to the secret keeper
 test('secret selection supports confirmation, back, surprise twins without spoiler, saving, and permanent locking', async ({ page, request }) => {
   const user = await create(request, { soundEnabled: false, countdownDuration: 3 });
   await page.goto(`/secret/${user.doctorCode}`);
-  // Secret Keeper can directly pick Twins (mixed Boy & Girl) without parents changing Settings first,
-  // and "Team Boy · Girl only" (keep twins a surprise) is selected by default so nobody gets spoiled!
+  // Secret Keeper simply picks 1 Baby / Twins / Triplets and Boy / Girl with ZERO voting clutter,
+  // while smart default keeps twins hidden until reveal unless the user overrides it in Settings!
   await page.getByRole('button', { name: 'Twins', exact: true }).click();
-  const doctorVotingGroup = page.getByRole('group', { name: 'Guest voting options before reveal' });
-  await expect(doctorVotingGroup.getByRole('button', { name: /Team Boy · Girl only/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(doctorVotingGroup.getByRole('button', { name: /Twin Boys · Mix · Girls/ })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('group', { name: /Guest voting options/ })).toHaveCount(0);
   const baby1 = page.locator('text=Baby 1').locator('..');
   await baby1.getByRole('button', { name: 'Boy', exact: true }).click();
   const baby2 = page.locator('text=Baby 2').locator('..');
@@ -225,7 +226,6 @@ test('secret selection supports confirmation, back, surprise twins without spoil
   await page.getByRole('button', { name: 'Review & Confirm' }).click();
   await expect(page.getByRole('heading', { name: 'Is this correct?' })).toBeVisible();
   await expect(page.getByText('BOY & GIRL TWINS')).toBeVisible();
-  await expect(page.getByText('Twins stay hidden until reveal')).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Review & Confirm' }).click();
   await page.getByRole('button', { name: 'Yes, lock it' }).click();
@@ -475,12 +475,10 @@ test('host who already knows can set mixed twins, schedule a party, receive live
   await login(page, user);
   await page.goto('/dashboard?intent=known');
 
-  // Party title + mixed Boy & Girl twins selection directly on Dashboard
+  // Party title + mixed Boy & Girl twins selection directly on Dashboard (clean Step 2, zero clutter)
   await page.getByLabel('Party Title').fill("Baby Alex's Reveal");
   await page.getByRole('button', { name: /Twins/ }).click();
-  const hostVotingGroup = page.getByRole('group', { name: 'Guest voting options before reveal' });
-  await expect(hostVotingGroup.getByRole('button', { name: /Twin Boys · Mix · Girls/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(hostVotingGroup.getByRole('button', { name: /Team Boy · Girl only/ })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('group', { name: /Guest voting options/ })).toHaveCount(0);
   const babyCards = page.locator('text=Baby 1').locator('..');
   await babyCards.getByRole('button', { name: /Boy/ }).click();
   const baby2Card = page.locator('text=Baby 2').locator('..');
