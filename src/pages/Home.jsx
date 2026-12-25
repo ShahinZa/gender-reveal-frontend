@@ -22,7 +22,7 @@ import {
   PlayIcon,
 } from '../components/Icons';
 import useDialog from '../hooks/useDialog';
-import { REVEAL_STYLES, THEME_COLORS } from '../constants/revealThemes';
+import { REVEAL_STYLES, THEME_COLORS, DEFAULT_PREFERENCES } from '../constants/revealThemes';
 import { generateBalloonPositions, generateParticlePositions } from '../utils/balloonUtils';
 
 const DEMO_BALLOONS = generateBalloonPositions({ count: 16, colorCount: 5, seed: 112 });
@@ -769,6 +769,8 @@ function DemoOverlay({ step, gender, revealStyle, count, onClose, onMoreConfetti
           eyebrow="It's a"
           headline={isBoy ? 'BOY!' : 'GIRL!'}
           customMessage="Congratulations!"
+          boyIconKey={DEFAULT_PREFERENCES.boyEmoji}
+          girlIconKey={DEFAULT_PREFERENCES.girlEmoji}
           bgClass={
             isBoy
               ? 'from-blue-950 via-blue-900 to-cyan-950'

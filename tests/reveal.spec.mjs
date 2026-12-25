@@ -174,9 +174,10 @@ test('home explains the two links, and both demos can be played and closed', asy
   await page.getByRole('tab', { name: 'If you want a surprise' }).click();
   await expect(page.getByText('Send your Secret Keeper link')).toBeVisible();
   await page.getByRole('tab', { name: 'If you already know' }).click();
-  for (const gender of ['boy', 'girl']) {
+  for (const [gender, expectedEmoji] of [['boy', '👦'], ['girl', '👧']]) {
     await page.getByRole('button', { name: `Try ${gender} demo` }).click();
     await expect(page.getByRole('heading', { name: `${gender.toUpperCase()}!`, exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('dialog')).toContainText(expectedEmoji);
     await page.getByRole('button', { name: 'Close Demo', exact: true }).last().click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.waitForTimeout(200);
