@@ -5,7 +5,7 @@ import { HeartSolidIcon, CoffeeIcon } from './Icons';
 
 const Footer = () => {
   return (
-    <footer className="border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1526] transition-colors">
+    <footer className="border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1526]">
       <div className="max-w-6xl mx-auto px-5 sm:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <BrandLogo size="sm" />
