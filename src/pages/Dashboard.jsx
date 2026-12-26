@@ -25,14 +25,14 @@ import {
   EyeOffIcon,
   ShieldCheckIcon,
   ReplayIcon,
+  RevealStyleIcon,
 } from '../components/Icons';
 import authService from '../api/authService';
 import genderService from '../api/genderService';
 import useDialog from '../hooks/useDialog';
-import { BABY_COUNT_OPTIONS, summarizeGenderOutcome } from '../constants/revealThemes';
+import { BABY_COUNT_OPTIONS, REVEAL_STYLES, THEME_COLORS, summarizeGenderOutcome } from '../constants/revealThemes';
 import {
   formatScheduledDateTime,
-  buildGoogleCalendarUrl,
   downloadIcsFile,
   toLocalDateTimeInputs,
   fromLocalDateTimeInputs,
@@ -77,7 +77,7 @@ function Dashboard() {
   const [hostError, setHostError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [showInlineSchedule, setShowInlineSchedule] = useState(false);
-  const [showVoteResults, setShowVoteResults] = useState(false);
+  const [activeTab, setActiveTab] = useState(null);
 
   // Copy / QR / Feedback state
   const [copied, setCopied] = useState(null);
@@ -111,9 +111,15 @@ function Dashboard() {
     babyCount: 1,
     hideMultiplesBeforeReveal: null,
     revealStyle: 'balloons',
+    theme: 'classic',
+    countdownDuration: 5,
+    soundEnabled: true,
+    boyEmoji: '👦',
+    girlEmoji: '👧',
     loading: true,
   });
   const revealSettingsRef = useRef(null);
+  const tabBarRef = useRef(null);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -202,7 +208,8 @@ function Dashboard() {
       await Promise.all([refreshStatus(), revealSettingsRef.current?.reload?.()]);
       setHostEditing(false);
       setHostChoices(Array(hostBabyCount).fill(null));
-      setFeedback('Gender saved securely! Now pick your reveal time or share your guest link below.');
+      setActiveTab('share');
+      setFeedback('Answer saved securely. Share your guest link below.');
     } catch (err) {
       setHostError(err.message || 'Could not save gender');
     } finally {
@@ -219,6 +226,7 @@ function Dashboard() {
       setConfirmReset(false);
       setHostEditing(false);
       setSetupPath(null);
+      setActiveTab('setup');
       setHostBabyCount(1);
       setHostChoices([null]);
       setFeedback('Reveal reset. Choose how you want to set up your new reveal below.');
@@ -381,6 +389,31 @@ function Dashboard() {
   const inlineDateParts = toLocalDateTimeInputs(revealState.scheduledAt);
   const localTzLabel = getLocalTimezoneLabel();
 
+  // Google Forms-style tab resolution:
+  // Before answer is set: Setup (default) | Share & Timing | Customize
+  // After answer is set:  Share & Timing (default) | Customize | Votes
+  const isReadyOrRevealed = Boolean(status?.isSet && !hostEditing);
+  const canShowVotesTab = Boolean(isReadyOrRevealed && revealState.votingEnabled !== false);
+  const resolvedTab = hostEditing
+    ? 'setup'
+    : activeTab === 'setup' && isReadyOrRevealed
+      ? 'share'
+      : activeTab === 'votes' && !canShowVotesTab
+        ? 'share'
+        : activeTab || (isReadyOrRevealed ? 'share' : 'setup');
+
+  const dashboardTabs = isReadyOrRevealed
+    ? [
+        { id: 'share', label: 'Share & Timing' },
+        { id: 'customize', label: 'Customize' },
+        ...(canShowVotesTab ? [{ id: 'votes', label: 'Votes', badge: totalVotes > 0 ? totalVotes : null }] : []),
+      ]
+    : [
+        { id: 'setup', label: 'Setup' },
+        { id: 'share', label: 'Share & Timing' },
+        { id: 'customize', label: 'Customize' },
+      ];
+
   const applyInlineScheduleIso = iso => {
     if (!iso) return;
     if (revealState.revealMode !== 'scheduled') {
@@ -398,9 +431,9 @@ function Dashboard() {
   };
 
   return (
-    <div className="min-h-viewport bg-studio-bg dark:bg-[#0b1020] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
+    <div className="min-h-viewport bg-studio-bg dark:bg-[#0b1020] text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Studio Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#0b1020]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors">
+      <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#0b1020]/90 sm:backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
@@ -438,63 +471,80 @@ function Dashboard() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-10">
-        {/* Page Heading + Status Pill */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">Your Gender Reveal</h1>
-            <p className="text-slate-600 dark:text-slate-300 text-sm mt-1">
-              {status?.isRevealed
-                ? 'Congratulations! The big moment has happened.'
-                : status?.isSet
-                  ? isScheduledMode
-                    ? `All set! Scheduled for ${formatScheduledDateTime(revealState.scheduledAt)}.`
-                    : 'The gender is safely locked in. Ready whenever your party starts!'
-                  : 'Pick the gender yourself or send a private Secret Keeper link.'}
-            </p>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1.5 self-start sm:self-auto rounded-full px-3.5 py-1.5 text-xs font-semibold border ${
-              status?.isRevealed
-                ? 'bg-pink-50 dark:bg-pink-950/60 border-pink-200 dark:border-pink-800/80 text-pink-800 dark:text-pink-200'
-                : status?.isSet
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-200'
-                  : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/80 text-amber-800 dark:text-amber-200'
-            }`}
-          >
+      <main className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-7 sm:py-9">
+        {/* Clean Editorial Header + Borderless Inline Party Title */}
+        <div className="mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              Your Gender Reveal
+            </h1>
             <span
-              className={`w-2 h-2 rounded-full ${
-                status?.isRevealed ? 'bg-pink-500' : status?.isSet ? 'bg-emerald-500' : 'bg-amber-500'
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border ${
+                status?.isRevealed
+                  ? 'bg-pink-50 dark:bg-pink-950/60 border-pink-200 dark:border-pink-800/80 text-pink-800 dark:text-pink-200'
+                  : status?.isSet
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/80 text-amber-800 dark:text-amber-200'
               }`}
-            />
-            {status?.isRevealed ? 'Revealed' : status?.isSet ? (isScheduledMode ? 'Scheduled & Ready' : 'Ready to Reveal') : 'Step 1 of 3'}
-          </span>
-        </div>
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  status?.isRevealed ? 'bg-pink-500' : status?.isSet ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
+              {status?.isRevealed ? 'Revealed' : status?.isSet ? (isScheduledMode ? 'Scheduled' : 'Ready') : 'Setup'}
+            </span>
+          </div>
 
-        {/* Inline Event Title Bar */}
-        <div className="studio-card px-4 py-3 sm:px-5 mb-5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-          <label htmlFor="event-title-input" className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
-            Party Title
-          </label>
-          <input
-            id="event-title-input"
-            type="text"
-            maxLength={80}
-            disabled={revealState.loading}
-            value={revealState.eventTitle || ''}
-            onChange={e => revealSettingsRef.current?.setEventTitle(e.target.value)}
-            placeholder="e.g. Our Little Miracle's Reveal (optional)"
-            className="flex-1 bg-transparent text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm font-medium focus:outline-none py-1 disabled:opacity-50"
-          />
-          {revealState.eventTitle && (
-            <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline shrink-0">Shown on guest lobby &amp; card</span>
-          )}
+          <div className="mt-3 flex items-center gap-2.5 max-w-md w-full rounded-xl bg-white dark:bg-[#131b2e] border border-slate-200/90 dark:border-slate-800 focus-within:border-indigo-500 dark:focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-500/15 px-3 py-1.5 transition-all">
+            <label
+              htmlFor="event-title-input"
+              className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0 select-none"
+            >
+              Party title
+            </label>
+            <span aria-hidden="true" className="h-3.5 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+            <input
+              id="event-title-input"
+              type="text"
+              maxLength={80}
+              disabled={revealState.loading}
+              value={revealState.eventTitle || ''}
+              onChange={e => revealSettingsRef.current?.setEventTitle(e.target.value)}
+              placeholder="Add a title (optional)"
+              className="flex-1 min-w-0 bg-transparent text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm font-medium focus:outline-none py-0.5 disabled:opacity-50"
+            />
+            {revealState.eventTitle && (
+              <button
+                type="button"
+                onClick={() => revealSettingsRef.current?.setEventTitle('')}
+                aria-label="Clear party title"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
+              >
+                <CloseIcon className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {feedback && (
-          <p role="status" className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-4 py-3 mb-5 text-sm text-indigo-900 dark:text-indigo-200 font-medium">
-            {feedback}
-          </p>
+          <div
+            role="status"
+            className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/90 dark:border-indigo-800/80 px-4 py-2.5 mb-5 flex items-center justify-between gap-3 text-xs sm:text-sm text-indigo-900 dark:text-indigo-200 font-medium"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <CheckIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="leading-snug">{feedback}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setFeedback('')}
+              aria-label="Dismiss message"
+              className="p-1 rounded-lg text-indigo-600/80 dark:text-indigo-300/80 hover:text-indigo-900 dark:hover:text-white shrink-0"
+            >
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          </div>
         )}
         {statusError && (
           <div role="alert" className="rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/80 px-4 py-3 mb-5 text-sm text-amber-900 dark:text-amber-200">
@@ -505,68 +555,77 @@ function Dashboard() {
           </div>
         )}
 
-        {/* STEP 1 CARD: Answer Status / Dual Setup Flow */}
+        {/* SURFACE 1: Status Hero & Primary Action (or Guided Setup) */}
         {status?.isRevealed ? (
-          <section className="studio-card p-6 sm:p-8 mb-6 text-center bg-gradient-to-b from-pink-50/50 to-white dark:from-pink-950/35 dark:to-[#131b2e] border-pink-200/80 dark:border-pink-900/70">
-            <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-pink-100 dark:bg-pink-900/60 text-pink-600 dark:text-pink-300 flex items-center justify-center">
-              <PartyIcon className="w-6 h-6" />
-            </div>
-            <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-1.5">You&apos;ve revealed!</h2>
-            <p className="text-slate-600 dark:text-slate-300 text-sm mb-5 max-w-md mx-auto">
-              Hope it was magical! Your reveal link stays active for 60 days so late family members can still watch and download the keepsake card.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2.5 mb-3">
-              <button
-                type="button"
-                onClick={() => navigate(`/reveal/${user.revealCode}`)}
-                className="btn-primary text-sm py-2.5 px-5"
-              >
-                Open Reveal Page
-              </button>
-              <button
-                type="button"
-                onClick={() => copyLink('reveal')}
-                className="btn-secondary text-sm py-2.5 px-5 inline-flex items-center gap-1.5"
-              >
-                {copied === 'reveal' ? (
-                  <>
-                    <CheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <span>Share reveal link</span>
-                )}
-              </button>
+          <section className="studio-card p-5 sm:p-6 mb-5 bg-gradient-to-b from-pink-50/45 to-white dark:from-pink-950/30 dark:to-[#131b2e] border-pink-200/80 dark:border-pink-900/70">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-pink-100 dark:bg-pink-900/60 text-pink-600 dark:text-pink-300 flex items-center justify-center shrink-0">
+                  <PartyIcon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-slate-900 dark:text-white font-bold text-lg sm:text-xl leading-snug">
+                    You&apos;ve revealed!
+                  </h2>
+                  <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm mt-0.5 leading-relaxed">
+                    Your link stays active for 60 days for late guests and keepsake downloads.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/reveal/${user.revealCode}`)}
+                  className="flex-1 sm:flex-none btn-primary text-sm py-2.5 px-5"
+                >
+                  Open Reveal Page
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copyLink('reveal')}
+                  className="flex-1 sm:flex-none btn-secondary text-sm py-2.5 px-4 inline-flex items-center justify-center gap-1.5"
+                >
+                  {copied === 'reveal' ? (
+                    <>
+                      <CheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <span>Share reveal link</span>
+                  )}
+                </button>
+              </div>
             </div>
 
-            {!confirmReset ? (
-              <div className="pt-2">
+            <div className="mt-4 pt-3.5 border-t border-pink-200/60 dark:border-pink-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500 dark:text-slate-400">Want to run another reveal?</span>
+              {!confirmReset && (
                 <button
                   type="button"
                   onClick={() => {
                     setHostError('');
                     setConfirmReset(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 hover:border-rose-300 dark:hover:border-rose-700 hover:text-rose-600 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 text-xs font-semibold px-4 py-2 transition-colors"
+                  className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
                 >
                   <ReplayIcon className="w-3.5 h-3.5" />
                   <span>Reset &amp; start fresh</span>
                 </button>
-              </div>
-            ) : (
-              <div className="mt-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 max-w-md mx-auto text-sm animate-fade-in">
-                <p className="text-rose-900 dark:text-rose-200 font-semibold mb-1">
-                  Start a fresh reveal?
-                </p>
+              )}
+            </div>
+
+            {confirmReset && (
+              <div className="mt-3.5 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 text-sm animate-fade-in">
+                <p className="text-rose-900 dark:text-rose-200 font-semibold mb-1">Start a fresh reveal?</p>
                 <p className="text-rose-800/80 dark:text-rose-200/80 text-xs mb-3.5 leading-relaxed">
-                  This clears the current answer and guest votes so you can set up a new reveal. Your theme, music, and links stay saved.
+                  Clears the current answer and guest votes. Your theme, music, and links stay saved.
                 </p>
                 {hostError && (
                   <p role="alert" className="text-rose-700 dark:text-rose-300 text-xs font-medium mb-3">
                     {hostError}
                   </p>
                 )}
-                <div className="flex justify-center gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => setConfirmReset(false)} className="btn-secondary py-2 px-4 text-xs">
                     Cancel
                   </button>
@@ -583,130 +642,51 @@ function Dashboard() {
             )}
           </section>
         ) : status?.isSet && !hostEditing ? (
-          <section className="studio-card p-6 sm:p-8 mb-6 bg-gradient-to-b from-emerald-50/55 to-white dark:from-emerald-950/35 dark:to-[#131b2e] border-emerald-200/80 dark:border-emerald-900/70 text-center">
-            <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
-              {isScheduledMode ? <ClockIcon className="w-6 h-6" /> : <GiftIcon className="w-6 h-6" />}
-            </div>
-            <h2 className="text-slate-900 dark:text-white font-bold text-xl sm:text-2xl mb-1.5">
-              {isScheduledMode ? 'Your reveal party is scheduled' : 'Your reveal is ready'}
-            </h2>
-            <p className="text-slate-600 dark:text-slate-300 text-sm mb-4 max-w-md mx-auto leading-relaxed">
-              {isScheduledMode
-                ? `Hidden safely until ${formatScheduledDateTime(revealState.scheduledAt)}. Share your guest link below so friends can vote and add it to their calendar.`
-                : 'Your answer is encrypted and hidden on screen. Open your reveal page whenever everyone is ready.'}
-            </p>
-
-            {/* Quick Set / Change Reveal Date & Time directly inside status card */}
-            <div className="mb-5">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isScheduledMode && !revealState.scheduledAt) {
-                    applyInlineScheduleIso(getPresetScheduleIso('tomorrow'));
-                  }
-                  setShowInlineSchedule(s => !s);
-                }}
-                aria-expanded={showInlineSchedule}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-800/90 border border-emerald-200 dark:border-emerald-800/80 hover:border-indigo-400 dark:hover:border-indigo-400 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 shadow-studio-sm transition-colors"
-              >
-                <CalendarIcon className="w-3.5 h-3.5" />
-                <span>
-                  {showInlineSchedule
-                    ? 'Hide date & time editor'
-                    : isScheduledMode
-                      ? 'Change date & time'
-                      : 'Set a party date & time'}
-                </span>
-              </button>
-
-              {showInlineSchedule && (
-                <div className="mt-3.5 text-left rounded-2xl border border-indigo-200/90 dark:border-indigo-800/80 bg-white/95 dark:bg-slate-900/85 p-4 max-w-md mx-auto space-y-3 shadow-studio-sm overflow-hidden animate-fade-in">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-200">
-                      Party Reveal Time {localTzLabel ? `(${localTzLabel})` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await revealSettingsRef.current?.flush();
-                        setShowInlineSchedule(false);
-                      }}
-                      className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
-                    >
-                      Done
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      ['1h', 'In 1 hour'],
-                      ['tonight', 'Tonight 7 PM'],
-                      ['tomorrow', 'Tomorrow 6 PM'],
-                      ['weekend', 'Saturday 5 PM'],
-                    ].map(([preset, label]) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => applyInlineScheduleIso(getPresetScheduleIso(preset))}
-                        className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
-                    <div className="min-w-0">
-                      <label htmlFor="inline-schedule-date" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Date
-                      </label>
-                      <input
-                        id="inline-schedule-date"
-                        type="date"
-                        value={inlineDateParts.date}
-                        onChange={e => {
-                          const iso = fromLocalDateTimeInputs(e.target.value, inlineDateParts.time || '18:00');
-                          if (iso) applyInlineScheduleIso(iso);
-                        }}
-                        className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <label htmlFor="inline-schedule-time" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Time
-                      </label>
-                      <input
-                        id="inline-schedule-time"
-                        type="time"
-                        value={inlineDateParts.time}
-                        onChange={e => {
-                          const fallbackDate = inlineDateParts.date || toLocalDateTimeInputs(getPresetScheduleIso('tomorrow')).date;
-                          const iso = fromLocalDateTimeInputs(fallbackDate, e.target.value);
-                          if (iso) applyInlineScheduleIso(iso);
-                        }}
-                        className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                      />
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {revealState.saveStatus === 'pending'
-                      ? 'Saving new party time…'
-                      : 'Saves automatically and updates any guests already in the lobby.'}
+          <section className="studio-card p-5 sm:p-6 mb-5 bg-gradient-to-b from-emerald-50/40 to-white dark:from-emerald-950/25 dark:to-[#131b2e] border-emerald-200/80 dark:border-emerald-900/70">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  {isScheduledMode ? <ClockIcon className="w-5 h-5" /> : <GiftIcon className="w-5 h-5" />}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-slate-900 dark:text-white font-bold text-lg sm:text-xl leading-snug">
+                    {isScheduledMode ? 'Your reveal party is scheduled' : 'Your reveal is ready'}
+                  </h2>
+                  <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm mt-0.5 leading-relaxed">
+                    {isScheduledMode
+                      ? `Unlocks automatically on ${formatScheduledDateTime(revealState.scheduledAt)}.`
+                      : revealState.revealMode === 'synced'
+                        ? 'Guests wait in the lobby until you tap Reveal Now for everyone.'
+                        : 'Guests can open your link and start their countdown anytime.'}
                   </p>
                 </div>
-              )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  className="py-3 px-6 rounded-full font-semibold text-sm bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 shadow-sm transition-all whitespace-nowrap"
+                  onClick={async () => {
+                    if (await revealSettingsRef.current?.flush()) navigate(`/reveal/${user.revealCode}`);
+                    else setFeedback('Your settings haven’t saved yet. Retry the save below before opening your reveal.');
+                  }}
+                >
+                  {isScheduledMode ? 'Open Party Lobby' : 'Open Reveal Page'}
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 max-w-md mx-auto mb-4">
-              <button
-                type="button"
-                className="w-full sm:flex-1 py-3.5 px-6 rounded-full font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 shadow-sm transition-all"
-                onClick={async () => {
-                  if (await revealSettingsRef.current?.flush()) navigate(`/reveal/${user.revealCode}`);
-                  else setFeedback('Your settings haven’t saved yet. Retry the save below before opening your reveal.');
-                }}
-              >
-                {isScheduledMode ? 'Open Party Lobby' : 'Open Reveal Page'}
-              </button>
-              {isScheduledMode && (
+            {isScheduledMode && (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowInlineSchedule(s => !s)}
+                  aria-expanded={showInlineSchedule}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-400 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 transition-colors"
+                >
+                  <CalendarIcon className="w-3.5 h-3.5" />
+                  <span>{showInlineSchedule ? 'Hide date & time editor' : 'Change date & time'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -716,45 +696,125 @@ function Dashboard() {
                       revealUrl: getLink('reveal'),
                     })
                   }
-                  className="w-full sm:w-auto btn-secondary py-3.5 px-5 text-sm inline-flex items-center justify-center gap-2"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
                 >
-                  <CalendarIcon className="w-4 h-4" />
+                  <CalendarIcon className="w-3.5 h-3.5" />
                   <span>Add to Calendar</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-3 border-t border-emerald-200/60 dark:border-emerald-900/60 text-xs text-slate-600 dark:text-slate-400">
+            {isScheduledMode && showInlineSchedule && (
+              <div className="mt-3.5 text-left rounded-2xl border border-indigo-200/90 dark:border-indigo-800/80 bg-white/95 dark:bg-slate-900/85 p-4 space-y-3 shadow-studio-sm overflow-hidden animate-fade-in">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-200">
+                    Party Reveal Time {localTzLabel ? `(${localTzLabel})` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await revealSettingsRef.current?.flush();
+                      setShowInlineSchedule(false);
+                    }}
+                    className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
+                  >
+                    Done
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    ['1h', 'In 1 hour'],
+                    ['tonight', 'Tonight 7 PM'],
+                    ['tomorrow', 'Tomorrow 6 PM'],
+                    ['weekend', 'Saturday 5 PM'],
+                  ].map(([preset, label]) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => applyInlineScheduleIso(getPresetScheduleIso(preset))}
+                      className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
+                  <div className="min-w-0">
+                    <label htmlFor="inline-schedule-date" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Date
+                    </label>
+                    <input
+                      id="inline-schedule-date"
+                      type="date"
+                      value={inlineDateParts.date}
+                      onChange={e => {
+                        const iso = fromLocalDateTimeInputs(e.target.value, inlineDateParts.time || '18:00');
+                        if (iso) applyInlineScheduleIso(iso);
+                      }}
+                      className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label htmlFor="inline-schedule-time" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Time
+                    </label>
+                    <input
+                      id="inline-schedule-time"
+                      type="time"
+                      value={inlineDateParts.time}
+                      onChange={e => {
+                        const fallbackDate = inlineDateParts.date || toLocalDateTimeInputs(getPresetScheduleIso('tomorrow')).date;
+                        const iso = fromLocalDateTimeInputs(fallbackDate, e.target.value);
+                        if (iso) applyInlineScheduleIso(iso);
+                      }}
+                      className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/90 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {revealState.saveStatus === 'pending'
+                    ? 'Saving new party time…'
+                    : 'Saves automatically and updates any guests already in the lobby.'}
+                </p>
+              </div>
+            )}
+
+            <div className="mt-4 pt-3.5 border-t border-emerald-200/60 dark:border-emerald-900/50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
               {status?.setBy === 'host' ? (
                 <>
-                  <span>Saved securely (hidden on screen)</span>
-                  <button
-                    type="button"
-                    onClick={() => setHostEditing(true)}
-                    className="text-indigo-700 dark:text-indigo-300 font-semibold hover:underline"
-                  >
-                    Change answer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(true)}
-                    className="text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 font-medium"
-                  >
-                    Reset
-                  </button>
+                  <span className="inline-flex items-center gap-1.5">
+                    <LockIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Encrypted · hidden on screen
+                  </span>
+                  <div className="flex items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setHostEditing(true)}
+                      className="text-indigo-700 dark:text-indigo-300 font-semibold hover:underline"
+                    >
+                      Change answer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(true)}
+                      className="text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 font-medium"
+                    >
+                      Reset
+                    </button>
+                  </div>
                 </>
               ) : (
                 <span className="inline-flex items-center gap-1.5">
-                  <LockIcon className="w-3.5 h-3.5" />
+                  <LockIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   Locked privately by your Secret Keeper, hidden from you too.
                 </span>
               )}
             </div>
 
             {confirmReset && (
-              <div className="mt-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 max-w-md mx-auto text-sm">
+              <div className="mt-3.5 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 text-sm animate-fade-in">
                 <p className="text-rose-900 dark:text-rose-200 font-medium mb-3">Clear your saved answer and start fresh?</p>
-                <div className="flex justify-center gap-2">
+                <div className="flex gap-2">
                   <button type="button" onClick={() => setConfirmReset(false)} className="btn-secondary py-2 px-4 text-xs">
                     Cancel
                   </button>
@@ -770,8 +830,83 @@ function Dashboard() {
               </div>
             )}
           </section>
-        ) : (
-          <section className="studio-card p-6 sm:p-8 mb-6">
+        ) : null}
+
+        {/* Google Material 3 Underline Tab Bar */}
+        {!hostEditing && (
+          <div
+            ref={tabBarRef}
+            role="tablist"
+            aria-label="Dashboard sections"
+            className="flex items-center sm:gap-1 border-b border-slate-200 dark:border-slate-800 mb-5 scroll-mt-20"
+          >
+            {dashboardTabs.map(tab => {
+              const selected = resolvedTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    if (tab.id === 'votes') handleRefresh();
+                  }}
+                  className={`relative flex-1 sm:flex-none justify-center px-2 sm:px-4 py-3 text-xs sm:text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 sm:gap-2 transition-colors ${
+                    selected
+                      ? 'text-indigo-700 dark:text-indigo-300'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {tab.id === 'setup' && <GiftIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />}
+                  {tab.id === 'share' && (
+                    <svg
+                      className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.85}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
+                      <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
+                    </svg>
+                  )}
+                  {tab.id === 'customize' && (
+                    <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.85} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                    </svg>
+                  )}
+                  {tab.id === 'votes' && <PollIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />}
+                  <span>{tab.label}</span>
+                  {tab.badge != null && (
+                    <span
+                      className={`rounded-full px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold tabular-nums leading-none ${
+                        selected
+                          ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-700 dark:text-indigo-200'
+                          : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                  {selected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-1.5 sm:inset-x-2 bottom-0 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* TAB PANEL: Focused Setup (or Editing Answer) */}
+        {!isReadyOrRevealed && resolvedTab === 'setup' && (
+          <section className="studio-card p-6 sm:p-8 mb-8">
             {/* Elite Google-style Step 1 Forced-Choice Selector (no pre-selected default!) */}
             {!hostEditing && (
               <div className={setupPath ? 'mb-7' : ''}>
@@ -1117,69 +1252,59 @@ function Dashboard() {
           </section>
         )}
 
-        {/* STEP 2 & 3 CARD: Schedule, Reveal Mode & Guest Invite */}
-        <section className="studio-card p-5 sm:p-7 mb-6 space-y-6">
-          {/* Reveal Mode + Inline Scheduler */}
-          <RevealModeSelector
-            revealMode={revealState.revealMode}
-            scheduledAt={revealState.scheduledAt}
-            eventTitle={revealState.eventTitle}
-            revealUrl={getLink('reveal')}
-            loading={revealState.loading}
-            loadError={revealState.loadError}
-            saveStatus={revealState.saveStatus}
-            saveError={revealState.saveError}
-            onChangeMode={mode => {
-              if (revealSettingsRef.current?.setRevealMode(mode)) {
-                setRevealState(prev => ({
-                  ...prev,
-                  revealMode: mode,
-                  syncedReveal: mode === 'synced',
-                  saveStatus: 'pending',
-                  saveError: '',
-                }));
-              }
-            }}
-            onChangeScheduledAt={iso => {
-              if (revealSettingsRef.current?.setScheduledAt(iso)) {
-                setRevealState(prev => ({ ...prev, scheduledAt: iso, saveStatus: 'pending', saveError: '' }));
-              }
-            }}
-            onRetry={() => revealSettingsRef.current?.retrySave()}
-            onReload={() => revealSettingsRef.current?.reload()}
-          />
-
-          <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div>
-                <h3 className="text-slate-900 dark:text-white font-bold text-base">Invite friends &amp; family</h3>
-                <p className="text-slate-500 dark:text-slate-400 text-xs">
-                  Guests never need an account. Share your private reveal link or ready-made invite.
-                </p>
+        {/* TAB PANEL: Share & Timing */}
+        {resolvedTab === 'share' && (
+          <section className="studio-card p-5 sm:p-6 mb-8 space-y-6">
+            {/* Part A: Clean Google-style Share Link Bar */}
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <h2 className="text-slate-900 dark:text-white font-bold text-base">Share with guests</h2>
+                  <p className="text-slate-500 dark:text-slate-400 text-xs mt-0.5">
+                    Guests need no account. They can vote, react live, and save a keepsake card.
+                  </p>
+                </div>
+                {totalVotes > 0 && canShowVotesTab && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('votes');
+                      handleRefresh();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-950/90 border border-indigo-200 dark:border-indigo-800/80 px-3 py-1 text-xs font-semibold text-indigo-800 dark:text-indigo-200 tabular-nums transition-colors"
+                  >
+                    <PollIcon className="w-3.5 h-3.5" />
+                    <span>
+                      {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'}
+                    </span>
+                  </button>
+                )}
               </div>
-              {totalVotes > 0 && revealState.votingEnabled !== false && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !showVoteResults;
-                    setShowVoteResults(next);
-                    if (next) handleRefresh();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-950/90 border border-indigo-200 dark:border-indigo-800/80 px-3 py-1 text-xs font-semibold text-indigo-800 dark:text-indigo-200 tabular-nums transition-colors"
-                >
-                  <PollIcon className="w-3.5 h-3.5" />
-                  <span>
-                    {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'}
-                  </span>
-                </button>
-              )}
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Copyable Link Bar */}
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/90 dark:border-slate-700/80 p-1.5 pl-3.5 flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1 py-1 sm:py-0">
+                <svg
+                  className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.85}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
+                </svg>
+                <span className="text-xs sm:text-sm font-mono text-slate-700 dark:text-slate-200 truncate select-all">
+                  {getLink('reveal').replace(/^https?:\/\//, '')}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => copyLink('reveal')}
-                className="flex-1 min-w-[160px] min-h-11 px-4 py-2.5 rounded-full text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 flex items-center justify-center gap-2 transition-colors"
+                className="min-h-10 px-4 py-2 rounded-xl sm:rounded-full text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   {copied === 'reveal' ? (
@@ -1190,11 +1315,14 @@ function Dashboard() {
                 </svg>
                 <span>{copied === 'reveal' ? 'Link copied' : 'Copy guest link'}</span>
               </button>
+            </div>
 
+            {/* Quiet Quick-Share Actions */}
+            <div className="flex flex-wrap items-center gap-2 mt-2.5">
               <button
                 type="button"
-                onClick={() => copyToClipboard(getGuestInviteText(), 'reveal-msg', 'Invite message copied! Ready to paste in WhatsApp or SMS.')}
-                className="min-h-11 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800/80 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 inline-flex items-center gap-1.5 transition-colors"
+                onClick={() => copyToClipboard(getGuestInviteText(), 'reveal-msg', 'Invite message copied. Ready to paste in WhatsApp or SMS.')}
+                className="min-h-9 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center gap-1.5 transition-colors"
               >
                 {copied === 'reveal-msg' && <CheckIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
                 <span>{copied === 'reveal-msg' ? 'Invite copied' : 'Copy invite text'}</span>
@@ -1204,7 +1332,7 @@ function Dashboard() {
                 href={buildWhatsAppUrl(getGuestInviteText())}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-11 px-3.5 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/80 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 inline-flex items-center gap-1.5 transition-colors"
+                className="min-h-9 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/80 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 inline-flex items-center gap-1.5 transition-colors"
               >
                 WhatsApp
               </a>
@@ -1213,7 +1341,7 @@ function Dashboard() {
                 <button
                   type="button"
                   onClick={() => handleNativeShare('reveal')}
-                  className="min-h-11 px-3.5 py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                  className="min-h-9 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
                 >
                   Share…
                 </button>
@@ -1224,157 +1352,287 @@ function Dashboard() {
                 onClick={() => setShowQR('reveal')}
                 aria-label="Show guest QR code"
                 title="Show QR Code"
-                className="min-h-11 px-3.5 py-2.5 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-colors"
+                className="min-h-9 px-3.5 py-1.5 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors"
               >
-                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
                 </svg>
                 <span>QR code</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPasswordError('');
-                  setShowPasswordSection(open => !open);
-                }}
-                title={passwordEnabled ? 'Manage guest password' : 'Password protect this reveal'}
-                aria-label={passwordEnabled ? 'Manage guest password' : 'Password protect this reveal'}
-                aria-expanded={showPasswordSection}
-                className={`min-h-11 px-3.5 py-2.5 rounded-full border inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-colors ${
-                  passwordEnabled
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
-                    : showPasswordSection
-                      ? 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white text-white dark:text-slate-900'
-                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                }`}
-              >
-                <LockIcon className="w-4 h-4 shrink-0" />
-                <span>{passwordEnabled ? 'Password on' : 'Password'}</span>
-              </button>
             </div>
 
-            {passwordError && !showPasswordSection && (
-              <p role="alert" className="text-rose-600 dark:text-rose-400 text-xs font-medium mt-2.5">
-                {passwordError}
-              </p>
-            )}
-
-            {/* Enhanced Guest Password Editor Card */}
-            {showPasswordSection && (
-              <form
-                onSubmit={handlePasswordSave}
-                className="mt-3.5 p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/90 dark:border-slate-700/80 animate-fade-in"
-              >
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
-                      <ShieldLockIcon className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white leading-tight">
-                        {passwordEnabled ? 'Update guest password' : 'Guest password protection'}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        Optional: guests enter this password before opening the reveal link.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowPasswordSection(false);
-                      setPasswordInput('');
-                      setPasswordError('');
-                      setShowPasswordChars(false);
-                    }}
-                    aria-label="Cancel guest password"
-                    className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
-                  >
-                    <CloseIcon className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="relative flex-1 min-w-0">
-                    <input
-                      type={showPasswordChars ? 'text' : 'password'}
-                      aria-label="Set reveal password"
-                      placeholder={passwordEnabled ? 'Enter new password (4+ characters)' : 'Set a password (4+ characters)'}
-                      value={passwordInput}
-                      onChange={e => {
-                        setPasswordInput(e.target.value);
-                        if (passwordError) setPasswordError('');
-                      }}
-                      className="w-full bg-white dark:bg-slate-950/80 border border-slate-300 dark:border-slate-700 rounded-xl pl-3.5 pr-10 py-2.5 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
-                      autoFocus
-                    />
+            {/* Dedicated Quiet Guest Password Row */}
+            <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800/80">
+              {passwordEnabled && !showPasswordSection ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70">
+                  <span className="inline-flex items-center gap-2 text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
+                    <ShieldCheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    Guest password protection is enabled
+                  </span>
+                  <div className="flex items-center gap-3 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setShowPasswordChars(s => !s)}
-                      aria-label={showPasswordChars ? 'Hide guest password' : 'Show guest password'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                      onClick={() => {
+                        setPasswordError('');
+                        setShowPasswordSection(true);
+                      }}
+                      disabled={passwordSaving}
+                      aria-label="Manage guest password"
+                      className="text-emerald-800 dark:text-emerald-300 hover:text-indigo-700 dark:hover:text-indigo-300 text-xs font-semibold underline"
                     >
-                      {showPasswordChars ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                      Change
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePasswordRemove}
+                      disabled={passwordSaving}
+                      className="text-emerald-800 dark:text-emerald-300 hover:text-rose-700 dark:hover:text-rose-300 text-xs font-semibold underline"
+                    >
+                      Remove
                     </button>
                   </div>
-                  <button
-                    type="submit"
-                    disabled={passwordSaving || passwordInput.trim().length < 4}
-                    className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 disabled:opacity-40 transition-colors shrink-0"
-                  >
-                    {passwordSaving ? 'Saving…' : 'Save password'}
-                  </button>
                 </div>
-
-                {passwordError ? (
-                  <p role="alert" className="text-rose-600 dark:text-rose-400 text-xs font-medium mt-2">
-                    {passwordError}
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
-                    {passwordInput.trim().length >= 4
-                      ? 'Ready to save. Share this password separately with your guests.'
-                      : 'Minimum 4 characters required.'}
-                  </p>
-                )}
-              </form>
-            )}
-
-            {passwordEnabled && !showPasswordSection && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80">
-                <span className="inline-flex items-center gap-2 text-emerald-800 dark:text-emerald-200 text-xs sm:text-sm font-semibold">
-                  <ShieldCheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  Guest password protection is enabled
-                </span>
-                <div className="flex items-center gap-3 shrink-0">
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                    <LockIcon className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                    <span>Optional guest password to lock your reveal link</span>
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
                       setPasswordError('');
-                      setShowPasswordSection(true);
+                      setShowPasswordSection(open => !open);
                     }}
-                    disabled={passwordSaving}
-                    className="text-emerald-800 dark:text-emerald-300 hover:text-indigo-700 dark:hover:text-indigo-300 text-xs font-semibold underline"
+                    title={passwordEnabled ? 'Manage guest password' : 'Password protect this reveal'}
+                    aria-label={passwordEnabled ? 'Manage guest password' : 'Password protect this reveal'}
+                    aria-expanded={showPasswordSection}
+                    className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:underline shrink-0"
                   >
-                    Change
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePasswordRemove}
-                    disabled={passwordSaving}
-                    className="text-emerald-800 dark:text-emerald-300 hover:text-rose-700 dark:hover:text-rose-300 text-xs font-semibold underline"
-                  >
-                    Remove
+                    {showPasswordSection ? 'Hide' : passwordEnabled ? 'Manage password' : 'Add password'}
                   </button>
                 </div>
-              </div>
-            )}
+              )}
+
+              {passwordError && !showPasswordSection && (
+                <p role="alert" className="text-rose-600 dark:text-rose-400 text-xs font-medium mt-2">
+                  {passwordError}
+                </p>
+              )}
+
+              {showPasswordSection && (
+                <form
+                  onSubmit={handlePasswordSave}
+                  className="mt-3 p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/90 dark:border-slate-700/80 animate-fade-in"
+                >
+                  <div className="flex items-start justify-between gap-3 mb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                        <ShieldLockIcon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white leading-tight">
+                          {passwordEnabled ? 'Update guest password' : 'Guest password protection'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Guests enter this password before opening your reveal link.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPasswordSection(false);
+                        setPasswordInput('');
+                        setPasswordError('');
+                        setShowPasswordChars(false);
+                      }}
+                      aria-label="Cancel guest password"
+                      className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+                    >
+                      <CloseIcon className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <input
+                        type={showPasswordChars ? 'text' : 'password'}
+                        aria-label="Set reveal password"
+                        placeholder={passwordEnabled ? 'Enter new password (4+ characters)' : 'Set a password (4+ characters)'}
+                        value={passwordInput}
+                        onChange={e => {
+                          setPasswordInput(e.target.value);
+                          if (passwordError) setPasswordError('');
+                        }}
+                        className="w-full bg-white dark:bg-slate-950/80 border border-slate-300 dark:border-slate-700 rounded-xl pl-3.5 pr-10 py-2.5 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPasswordChars(s => !s)}
+                        aria-label={showPasswordChars ? 'Hide guest password' : 'Show guest password'}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                      >
+                        {showPasswordChars ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={passwordSaving || passwordInput.trim().length < 4}
+                      className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 disabled:opacity-40 transition-colors shrink-0"
+                    >
+                      {passwordSaving ? 'Saving…' : 'Save password'}
+                    </button>
+                  </div>
+
+                  {passwordError ? (
+                    <p role="alert" className="text-rose-600 dark:text-rose-400 text-xs font-medium mt-2">
+                      {passwordError}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
+                      {passwordInput.trim().length >= 4
+                        ? 'Ready to save. Share this password separately with your guests.'
+                        : 'Minimum 4 characters required.'}
+                    </p>
+                  )}
+                </form>
+              )}
+            </div>
+          </div>
+
+          {/* Part B: Clean 3-Option Reveal Mode & Schedule Selector */}
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
+            <RevealModeSelector
+              revealMode={revealState.revealMode}
+              scheduledAt={revealState.scheduledAt}
+              eventTitle={revealState.eventTitle}
+              revealUrl={getLink('reveal')}
+              hideScheduleEditor={isScheduledMode && showInlineSchedule}
+              loading={revealState.loading}
+              loadError={revealState.loadError}
+              saveStatus={revealState.saveStatus}
+              saveError={revealState.saveError}
+              onChangeMode={mode => {
+                if (revealSettingsRef.current?.setRevealMode(mode)) {
+                  setRevealState(prev => ({
+                    ...prev,
+                    revealMode: mode,
+                    syncedReveal: mode === 'synced',
+                    saveStatus: 'pending',
+                    saveError: '',
+                  }));
+                }
+              }}
+              onChangeScheduledAt={iso => {
+                if (revealSettingsRef.current?.setScheduledAt(iso)) {
+                  setRevealState(prev => ({ ...prev, scheduledAt: iso, saveStatus: 'pending', saveError: '' }));
+                }
+              }}
+              onRetry={() => revealSettingsRef.current?.retrySave()}
+              onReload={() => revealSettingsRef.current?.reload()}
+            />
+          </div>
+
+          {/* Part C: Live Reveal Style Summary Strip (Zero-clutter discoverability for Customize tab) */}
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
+            {(() => {
+              const styleObj = REVEAL_STYLES.find(s => s.id === (revealState.revealStyle || 'balloons')) || REVEAL_STYLES[0];
+              const themeObj = THEME_COLORS[revealState.theme] || THEME_COLORS.classic;
+              const openCustomize = () => {
+                setActiveTab('customize');
+                requestAnimationFrame(() => tabBarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+              };
+              return (
+                <button
+                  type="button"
+                  onClick={openCustomize}
+                  className="group w-full rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/55 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/30 p-3.5 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left transition-all"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0 shadow-studio-sm">
+                      <RevealStyleIcon styleId={styleObj.id} className="w-5 h-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                        Reveal style, music &amp; emojis
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                        <span>{styleObj.label}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex -space-x-0.5" aria-hidden="true">
+                            <span className="w-2.5 h-2.5 rounded-full ring-1 ring-white dark:ring-slate-900" style={{ backgroundColor: themeObj.boy[2] }} />
+                            <span className="w-2.5 h-2.5 rounded-full ring-1 ring-white dark:ring-slate-900" style={{ backgroundColor: themeObj.girl[2] }} />
+                          </span>
+                          <span>{themeObj.label}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{revealState.countdownDuration || 5}s</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          aria-label="Selected reveal emojis"
+                          style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
+                        >
+                          {revealState.boyEmoji || '👦'} {revealState.girlEmoji || '👧'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center justify-center gap-1 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 group-hover:border-indigo-300 dark:group-hover:border-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 shrink-0 self-start sm:self-center transition-colors">
+                    <span>Customize</span>
+                    <span className="group-hover:translate-x-0.5 transition-transform" aria-hidden="true">→</span>
+                  </span>
+                </button>
+              );
+            })()}
           </div>
         </section>
+        )}
 
-        {/* Optional Collapsible Guest Voting Results Card */}
-        {revealState.votingEnabled !== false && (() => {
+        {/* TAB PANEL: Customize (Always mounted so preferences stay synced across tabs) */}
+        <section className={resolvedTab === 'customize' ? 'studio-card overflow-hidden mb-8' : 'hidden'}>
+          <RevealSettings
+            ref={revealSettingsRef}
+            embedded
+            alwaysExpanded
+            headerActions={
+              <>
+                <a
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-blue-200 dark:border-blue-800/80 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-950/80 text-blue-800 dark:text-blue-200 font-semibold py-1.5 px-3.5 text-xs transition-colors"
+                  href={`/reveal/${user.revealCode}?preview=true&gender=boy`}
+                  onClick={event => openPreview(event, 'boy')}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <GenderEmblemIcon gender="boy" className="w-3.5 h-3.5" />
+                  <span>Boy preview</span>
+                </a>
+                <a
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-pink-200 dark:border-pink-800/80 bg-pink-50 dark:bg-pink-950/50 hover:bg-pink-100 dark:hover:bg-pink-950/80 text-pink-800 dark:text-pink-200 font-semibold py-1.5 px-3.5 text-xs transition-colors"
+                  href={`/reveal/${user.revealCode}?preview=true&gender=girl`}
+                  onClick={event => openPreview(event, 'girl')}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <GenderEmblemIcon gender="girl" className="w-3.5 h-3.5" />
+                  <span>Girl preview</span>
+                </a>
+              </>
+            }
+            isGenderSet={status?.isSet}
+            isRevealed={status?.isRevealed}
+            canEditBabyCount={status?.setBy === 'host' && !status?.isRevealed}
+            hideBabyCount={setupPath === 'surprise' || status?.setBy === 'keeper'}
+            defaultModeOnNew={searchParams.get('intent') === 'known' ? 'scheduled' : null}
+            revealCode={user?.revealCode}
+            onStateChange={setRevealState}
+          />
+        </section>
+
+        {/* TAB PANEL: Guest Voting Results */}
+        {canShowVotesTab && resolvedTab === 'votes' && (() => {
           const votesData = status?.votes || { boy: 0, girl: 0, mixed: 0, total: 0 };
           const isHidingMultiples = Boolean(
             revealState.hideMultiplesBeforeReveal === true && (revealState.babyCount || 1) >= 2 && !status?.isRevealed
@@ -1433,204 +1691,128 @@ function Dashboard() {
               ];
 
           return (
-            <section id="guest-voting-results" className="studio-card overflow-hidden mb-6">
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !showVoteResults;
-                  setShowVoteResults(next);
-                  if (next) handleRefresh();
-                }}
-                aria-expanded={showVoteResults}
-                aria-controls="guest-voting-results-panel"
-                className="w-full flex items-center justify-between gap-3 p-5 sm:p-6 hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors text-left"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-100 dark:border-indigo-800/70 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
-                    <PollIcon className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
+            <section id="guest-voting-results" className="studio-card p-5 sm:p-6 mb-8 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-slate-900 dark:text-white font-bold text-base">Guest Voting Results</h2>
-                    <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
-                      {totalVotes > 0
-                        ? `${totalVotes} ${totalVotes === 1 ? 'guess' : 'guesses'} cast so far. Tap to ${showVoteResults ? 'hide' : 'view'} the breakdown.`
-                        : 'See Team Boy vs. Team Girl guesses from your guests anytime.'}
+                    {isHidingMultiples && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200/80 dark:border-indigo-800/70 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200">
+                        <ShieldLockIcon className="w-3 h-3" />
+                        {(revealState.babyCount || 2) === 2 ? 'Twins' : 'Triplets'} hidden from guests
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-slate-500 dark:text-slate-400 text-xs mt-0.5">
+                    One vote per device · Guests can switch until the reveal starts.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={refreshing}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
+                >
+                  <ReplayIcon className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+                </button>
+              </div>
+
+              {totalVotes === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/50 p-7 text-center">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">No guest votes yet</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mb-4">
+                    Share your guest link so friends and family can cast their guess before the big moment.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => copyLink('reveal')}
+                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1.5"
+                  >
+                    {copied === 'reveal' ? (
+                      <>
+                        <CheckIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Link copied</span>
+                      </>
+                    ) : (
+                      <span>Copy guest link</span>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className={`grid gap-3 ${voteRows.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
+                    {voteRows.map(row => {
+                      const pct = Math.round((row.count / totalVotes) * 100);
+                      return (
+                        <div key={row.id} className={`rounded-2xl border p-4 ${row.card}`}>
+                          <div className="flex items-center justify-between gap-2 mb-2.5">
+                            <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${row.icon}`}>
+                              <GenderEmblemIcon gender={row.id} className="w-4 h-4" />
+                            </span>
+                            <span className={`font-display font-extrabold text-xl tabular-nums ${row.pctText}`}>
+                              {pct}%
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-tight">
+                            {row.label}
+                          </p>
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                            {row.count} {row.count === 1 ? 'vote' : 'votes'}
+                          </p>
+                          {row.count > 0 && (() => {
+                            const namedVoters = Array.isArray(votesData.voters?.[row.id]) ? votesData.voters[row.id] : [];
+                            const anonCount = Math.max(0, row.count - namedVoters.length);
+                            return (
+                              <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-black/5 dark:border-white/10">
+                                {namedVoters.slice(0, 6).map((name, idx) => (
+                                  <span
+                                    key={`${name}-${idx}`}
+                                    className="rounded-full bg-white/80 dark:bg-slate-900/70 border border-black/10 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate max-w-[110px]"
+                                  >
+                                    {name}
+                                  </span>
+                                ))}
+                                {namedVoters.length > 6 && (
+                                  <span className="text-[10px] text-slate-500 dark:text-slate-400 px-1">
+                                    +{namedVoters.length - 6} more
+                                  </span>
+                                )}
+                                {anonCount > 0 && (
+                                  <span className="rounded-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                                    {anonCount} anonymous
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="h-2.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden flex gap-0.5 p-0.5">
+                      {voteRows.map(row => {
+                        if (!row.count) return null;
+                        return (
+                          <div
+                            key={row.id}
+                            className={`${row.bar} rounded-full transition-all duration-500`}
+                            style={{ width: `${(row.count / totalVotes) * 100}%` }}
+                          />
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right tabular-nums">
+                      Total: {totalVotes} {totalVotes === 1 ? 'guest vote' : 'guest votes'}
                     </p>
                   </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="hidden sm:inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    {showVoteResults ? 'Hide results' : 'View results'}
-                  </span>
-                  <svg
-                    className={`w-5 h-5 text-slate-400 dark:text-slate-500 transition-transform ${showVoteResults ? 'rotate-180' : ''}`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </div>
-              </button>
-
-              {showVoteResults && (
-                <div
-                  id="guest-voting-results-panel"
-                  className="px-5 sm:px-6 pb-6 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-4 animate-fade-in"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
-                        One vote per device · Guests can switch until the reveal starts.
-                      </span>
-                      {isHidingMultiples && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200/80 dark:border-indigo-800/70 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200">
-                          <ShieldLockIcon className="w-3 h-3" />
-                          {(revealState.babyCount || 2) === 2 ? 'Twins' : 'Triplets'} hidden from guests
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleRefresh}
-                      disabled={refreshing}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
-                    >
-                      <ReplayIcon className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                      <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
-                    </button>
-                  </div>
-
-                  {totalVotes === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/50 p-6 text-center">
-                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">No guest votes yet</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                        Share your guest reveal link above so friends and family can vote before the big moment.
-                      </p>
-                    </div>
-                  ) : (
-                    <>
-                      <div className={`grid gap-3 ${voteRows.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
-                        {voteRows.map(row => {
-                          const pct = Math.round((row.count / totalVotes) * 100);
-                          return (
-                            <div key={row.id} className={`rounded-2xl border p-4 ${row.card}`}>
-                              <div className="flex items-center justify-between gap-2 mb-2.5">
-                                <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${row.icon}`}>
-                                  <GenderEmblemIcon gender={row.id} className="w-4 h-4" />
-                                </span>
-                                <span className={`font-display font-extrabold text-xl tabular-nums ${row.pctText}`}>
-                                  {pct}%
-                                </span>
-                              </div>
-                              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                                {row.label}
-                              </p>
-                              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                                {row.count} {row.count === 1 ? 'vote' : 'votes'}
-                              </p>
-                              {row.count > 0 && (() => {
-                                const namedVoters = Array.isArray(votesData.voters?.[row.id]) ? votesData.voters[row.id] : [];
-                                const anonCount = Math.max(0, row.count - namedVoters.length);
-                                return (
-                                  <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-black/5 dark:border-white/10">
-                                    {namedVoters.slice(0, 6).map((name, idx) => (
-                                      <span
-                                        key={`${name}-${idx}`}
-                                        className="rounded-full bg-white/80 dark:bg-slate-900/70 border border-black/10 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate max-w-[110px]"
-                                      >
-                                        {name}
-                                      </span>
-                                    ))}
-                                    {namedVoters.length > 6 && (
-                                      <span className="text-[10px] text-slate-500 dark:text-slate-400 px-1">
-                                        +{namedVoters.length - 6} more
-                                      </span>
-                                    )}
-                                    {anonCount > 0 && (
-                                      <span className="rounded-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                                        {anonCount} anonymous
-                                      </span>
-                                    )}
-                                  </div>
-                                );
-                              })()}
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <div className="h-2.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden flex gap-0.5 p-0.5">
-                          {voteRows.map(row => {
-                            if (!row.count) return null;
-                            return (
-                              <div
-                                key={row.id}
-                                className={`${row.bar} rounded-full transition-all duration-500`}
-                                style={{ width: `${(row.count / totalVotes) * 100}%` }}
-                              />
-                            );
-                          })}
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right tabular-nums">
-                          Total: {totalVotes} {totalVotes === 1 ? 'guest vote' : 'guest votes'}
-                        </p>
-                      </div>
-                    </>
-                  )}
-                </div>
+                </>
               )}
             </section>
           );
         })()}
-
-        {/* Safe Sample Previews */}
-        <section className="studio-card p-5 sm:p-6 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="font-bold text-slate-900 dark:text-white text-base">Try it before the big day</h2>
-            <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
-              Test your theme, animation style, and music. Never shows or changes your real answer.
-            </p>
-          </div>
-          <div className="flex gap-2.5 shrink-0">
-            <a
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-full border border-blue-200 dark:border-blue-800/80 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-950/80 text-blue-800 dark:text-blue-200 font-semibold py-2.5 px-4 text-xs sm:text-sm transition-colors"
-              href={`/reveal/${user.revealCode}?preview=true&gender=boy`}
-              onClick={event => openPreview(event, 'boy')}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <GenderEmblemIcon gender="boy" className="w-3.5 h-3.5" />
-              <span>Boy preview</span>
-            </a>
-            <a
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-full border border-pink-200 dark:border-pink-800/80 bg-pink-50 dark:bg-pink-950/50 hover:bg-pink-100 dark:hover:bg-pink-950/80 text-pink-800 dark:text-pink-200 font-semibold py-2.5 px-4 text-xs sm:text-sm transition-colors"
-              href={`/reveal/${user.revealCode}?preview=true&gender=girl`}
-              onClick={event => openPreview(event, 'girl')}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <GenderEmblemIcon gender="girl" className="w-3.5 h-3.5" />
-              <span>Girl preview</span>
-            </a>
-          </div>
-        </section>
-
-        {/* Customize Accordion */}
-        <div className="mb-8">
-          <RevealSettings
-            ref={revealSettingsRef}
-            isGenderSet={status?.isSet}
-            isRevealed={status?.isRevealed}
-            canEditBabyCount={status?.setBy === 'host' && !status?.isRevealed}
-            hideBabyCount={setupPath === 'surprise' || status?.setBy === 'keeper'}
-            defaultModeOnNew={searchParams.get('intent') === 'known' ? 'scheduled' : null}
-            revealCode={user?.revealCode}
-            onStateChange={setRevealState}
-          />
-        </div>
       </main>
 
       {/* Portaled QR Code Dialog */}

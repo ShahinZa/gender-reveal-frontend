@@ -57,7 +57,7 @@ test('enabled sound actually plays during countdown and celebration; muted mode 
 test('failed settings save offers retry and preview waits for the latest settings', async ({ page, request }) => {
   const user = await create(request); await login(page, user);
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: /Customize The Big Reveal/ }).click();
+  await page.getByRole('tab', { name: 'Customize', exact: true }).click();
   await page.route('**/api/auth/preferences', route => route.request().method() === 'PUT' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Could not save"}' }) : route.continue());
   await page.getByRole('button', { name: 'Gold', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Could not save');
@@ -96,6 +96,7 @@ test('reveal mode keeps the latest choice during a slow save and supports keyboa
   const user = await create(request, { syncedReveal: true, theme: 'gold' });
   await login(page, user);
   await page.goto('/dashboard');
+  await page.getByRole('tab', { name: 'Share & Timing', exact: true }).click();
   const mode = page.getByRole('group', { name: 'How should guests reveal?' });
   const together = mode.getByRole('radio', { name: 'Everyone together' });
   const individual = mode.getByRole('radio', { name: 'At their own pace' });
@@ -122,6 +123,7 @@ test('reveal mode keeps the latest choice during a slow save and supports keyboa
   expect((await status(request, user)).preferences.syncedReveal).toBe(true);
   await page.unroute('**/api/auth/preferences');
   await page.reload();
+  await page.getByRole('tab', { name: 'Share & Timing', exact: true }).click();
   await expect(together).toBeChecked();
   await reviewScreenshot(page, 'reveal-mode-together');
   await together.focus();
@@ -131,8 +133,9 @@ test('reveal mode keeps the latest choice during a slow save and supports keyboa
   const preferences = (await status(request, user)).preferences;
   expect(preferences.syncedReveal).toBe(false);
   expect(preferences.theme).toBe('gold');
-  await page.getByRole('button', { name: /Customize The Big Reveal/ }).click();
   await expect(page.getByRole('radio')).toHaveCount(3);
+  await page.getByRole('tab', { name: 'Customize', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Customize The Big Reveal' })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 568 });
   await noOverflow(page);
 });
@@ -142,6 +145,7 @@ test('reveal mode recovers from load and save failures without pretending a chan
   await login(page, user);
   await page.route('**/api/auth/preferences', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Temporarily unavailable"}' }));
   await page.goto('/dashboard');
+  await page.getByRole('tab', { name: 'Share & Timing', exact: true }).click();
   const mode = page.getByRole('group', { name: 'How should guests reveal?' });
   await expect(mode).toContainText('Your saved choice couldn’t load.');
   await expect(mode.getByRole('radio').first()).toBeDisabled();
@@ -158,6 +162,7 @@ test('reveal mode recovers from load and save failures without pretending a chan
   await expect(mode).toContainText('Saved automatically');
   expect((await status(request, user)).preferences.syncedReveal).toBe(false);
   await page.reload();
+  await page.getByRole('tab', { name: 'Share & Timing', exact: true }).click();
   await expect(mode.getByRole('radio', { name: 'At their own pace' })).toBeChecked();
 });
 
@@ -206,9 +211,9 @@ test('signup is lightweight, keyboard-accessible, and leads to the secret keeper
   await reviewScreenshot(page, 'dashboard');
   await page.getByRole('tab', { name: /Keep it a secret from me/ }).click();
   await expect(page.getByRole('heading',{name:'Send this to your secret keeper'})).toBeVisible();
-  // Step 2 stays clean & uncluttered; voting-style override lives neatly inside Customize The Big Reveal -> Guest Voting Poll
+  // Step 2 stays clean & uncluttered; voting-style override lives neatly inside Customize tab -> Guest Voting Poll
   await expect(page.getByRole('group', { name: /Guest voting options/ })).toHaveCount(0);
-  await page.getByRole('button', { name: /Customize The Big Reveal/ }).click();
+  await page.getByRole('tab', { name: 'Customize', exact: true }).click();
   const settingsVotingGroup = page.getByRole('group', { name: 'Twins and triplets in voting' });
   await expect(settingsVotingGroup.getByRole('button', { name: /Team Boy · Girl only/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(settingsVotingGroup.getByRole('button', { name: /Show Twin \/ Triplet poll/ })).toHaveAttribute('aria-pressed', 'false');
@@ -354,7 +359,7 @@ test('a delayed host response does not restart the synchronized countdown', asyn
 test('settings save rapid changes, all themes and durations, emojis, and a custom message', async ({ page, request }) => {
   const user=await create(request); await login(page,user);
   await page.goto('/dashboard');
-  await page.getByRole('button',{name:/Customize The Big Reveal/}).click();
+  await page.getByRole('tab', { name: 'Customize', exact: true }).click();
   for(const name of ['Classic','Purple','Gold','Rainbow']) await page.getByRole('button',{name,exact:true}).click();
   for(const name of ['3 seconds','5 seconds','10 seconds']) await page.getByRole('button',{name,exact:true}).click();
   await page.getByRole('button',{name:'Skin tone Medium', exact:true}).click();
@@ -372,14 +377,14 @@ test('settings save rapid changes, all themes and durations, emojis, and a custo
   expect(data.preferences.theme).toBe('rainbow'); expect(data.preferences.countdownDuration).toBe(10); expect(data.preferences.customMessage).toBe("Mom & Dad can't wait!");
   expect(data.preferences.boyEmoji).toBe('🚀'); expect(data.preferences.girlEmoji).toBe('🌸'); expect(data.preferences.animationIntensity).toBe('high');
   await page.reload();
-  await page.getByRole('button',{name:/Customize The Big Reveal/}).click();
+  await page.getByRole('tab', { name: 'Customize', exact: true }).click();
   await expect(page.locator('input[maxlength="100"]')).toHaveValue("Mom & Dad can't wait!");
 });
 
 test('music upload survives settings edits and can be deleted', async ({ page, request }) => {
   const user=await create(request, { soundEnabled: true }); await login(page,user);
   await page.goto('/dashboard');
-  await page.getByRole('button',{name:/Customize The Big Reveal/}).click();
+  await page.getByRole('tab', { name: 'Customize', exact: true }).click();
   const upload = page.locator('input[type=file]').first();
   await upload.setInputFiles({name:'test-drumroll.mp3',mimeType:'audio/mpeg',buffer:fs.readFileSync('public/drumroll.mp3')});
   await expect(page.locator('[title="test-drumroll.mp3"]')).toBeVisible();
@@ -457,8 +462,10 @@ test('QR dialog and clipboard failure have useful feedback, and keyboard dismiss
   expect(await page.evaluate(()=>window.__copiedLink)).toBe(`http://127.0.0.1:3000/secret/${user.doctorCode}`);
   await expect(page.getByRole('button',{name:'Open for someone beside me'})).toBeVisible();
   await reviewScreenshot(page, 'copied-link');
+  await page.getByRole('tab', { name: 'Share & Timing', exact: true }).click();
   await page.getByRole('button',{name:'Copy guest link'}).click();
   expect(await page.evaluate(()=>window.__copiedLink)).toBe(`http://127.0.0.1:3000/reveal/${user.revealCode}`);
+  await page.getByRole('tab', { name: 'Setup', exact: true }).click();
   await expect(page.getByRole('button',{name:'Copy Secret Keeper link'})).toBeVisible();
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>Promise.reject(new Error('Not allowed'))}}));
   await page.getByRole('button',{name:'Copy Secret Keeper link'}).click();
@@ -505,6 +512,13 @@ test('host who already knows can set mixed twins, schedule a party, receive live
   expect(pickerOverflow).toBe(false);
   await reviewScreenshot(page, 'dashboard-inline-schedule');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
+  // Live reveal style summary strip on Share & Timing reflects saved settings and opens Customize in 1 tap
+  const styleStrip = page.getByRole('button', { name: /Reveal style, music & emojis/ });
+  await expect(styleStrip).toContainText('Fireworks');
+  await expect(styleStrip).toContainText('3s');
+  await styleStrip.click();
+  await expect(page.getByRole('heading', { name: 'Customize The Big Reveal' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Share & Timing', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open Party Lobby' })).toBeVisible();
 
   // Guest opens the scheduled reveal lobby, sees countdown + title, does NOT see Host Controls, and votes once
@@ -537,11 +551,11 @@ test('host who already knows can set mixed twins, schedule a party, receive live
     await expect(guest.getByRole('button', { name: /Boy & Girl/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(guest.getByText('1 vote')).toBeVisible();
 
-    // Host can optionally expand Guest Voting Results on Dashboard to see the live tally and named voters
-    await page.getByRole('button', { name: /Guest Voting Results/ }).click();
-    await expect(page.locator('#guest-voting-results-panel')).toContainText('Total: 1 guest vote');
-    await expect(page.locator('#guest-voting-results-panel')).toContainText('Aunt Sarah');
-    await expect(page.locator('#guest-voting-results-panel')).toContainText('100%');
+    // Host switches to the Votes tab on Dashboard to see the live tally and named voters
+    await page.getByRole('tab', { name: /Votes/ }).click();
+    await expect(page.locator('#guest-voting-results')).toContainText('Total: 1 guest vote');
+    await expect(page.locator('#guest-voting-results')).toContainText('Aunt Sarah');
+    await expect(page.locator('#guest-voting-results')).toContainText('100%');
     await reviewScreenshot(page, 'dashboard-voting-results');
 
     // Host opens lobby, sees clear Host-Only banner, and triggers Start Reveal Early
@@ -706,7 +720,7 @@ test('light and dark mode toggle persists across pages, reloads, and stays overf
   await page.goto('/dashboard?intent=known', { waitUntil: 'networkidle' });
   await expect(page.getByRole('heading', { name: 'Your Gender Reveal' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
-  await page.getByRole('button', { name: /Customize The Big Reveal/ }).click();
+  await page.getByRole('tab', { name: 'Customize', exact: true }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await reviewScreenshot(page, 'dashboard-dark');
 

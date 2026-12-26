@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { CalendarIcon, ClockIcon, DownloadIcon, UsersGroupIcon, SparklesIcon } from './Icons';
+import { CalendarIcon, ClockIcon, DownloadIcon, UsersGroupIcon, SparklesIcon, CheckIcon } from './Icons';
 import {
   toLocalDateTimeInputs,
   fromLocalDateTimeInputs,
@@ -15,25 +15,19 @@ const MODES = [
     id: 'scheduled',
     badge: 'Popular',
     title: 'Scheduled date & time',
-    scenario: 'Auto-unlocks on schedule',
-    description:
-      'Pick a party date & time. Guests watch a live countdown, vote, and the reveal unlocks automatically at zero.',
+    description: 'Unlocks automatically at your party time with a live countdown.',
     Icon: CalendarIcon,
   },
   {
     id: 'synced',
     title: 'Everyone together',
-    scenario: 'You tap "Reveal Now"',
-    description:
-      'Best for Zoom, FaceTime, or living rooms. Guests wait on "Get ready..." until you start everyone at once.',
+    description: 'Guests wait until you tap Reveal Now for everyone at once.',
     Icon: UsersGroupIcon,
   },
   {
     id: 'individual',
     title: 'At their own pace',
-    scenario: 'Open anytime, no waiting',
-    description:
-      'Best for texting family across time zones. Each guest taps Reveal Now whenever they open your link.',
+    description: 'Each guest opens and reveals whenever they tap your link.',
     Icon: SparklesIcon,
   },
 ];
@@ -43,6 +37,7 @@ export default function RevealModeSelector({
   scheduledAt = null,
   eventTitle = '',
   revealUrl = '',
+  hideScheduleEditor = false,
   loading,
   loadError,
   saveStatus,
@@ -70,27 +65,40 @@ export default function RevealModeSelector({
   };
 
   return (
-    <fieldset className="min-w-0">
-      <legend className="text-slate-900 dark:text-white text-sm font-semibold mb-1">
+    <fieldset className="min-w-0" aria-labelledby={`${name}-legend`}>
+      <legend id={`${name}-legend`} className="sr-only">
         How should guests reveal?
       </legend>
-      <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-        Choose the experience that matches how you&apos;re celebrating.
-      </p>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+        <span aria-hidden="true" className="text-slate-900 dark:text-white text-sm font-semibold">
+          How should guests reveal?
+        </span>
+        <span aria-live="polite" className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+          {loading
+            ? 'Loading…'
+            : loadError || saveStatus === 'error'
+              ? ''
+              : saveStatus === 'pending'
+                ? 'Saving…'
+                : saveStatus === 'saved'
+                  ? 'Saved automatically'
+                  : 'Saves automatically'}
+        </span>
+      </div>
 
-      <div className="grid gap-2.5 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         {MODES.map(mode => {
           const selected = !unavailable && revealMode === mode.id;
           const ModeIcon = mode.Icon;
           return (
             <label
               key={mode.id}
-              className={`relative flex items-start gap-2.5 rounded-2xl border p-3.5 transition-all focus-within:ring-2 focus-within:ring-indigo-500/40 ${
+              className={`group relative flex flex-col rounded-2xl border p-4 transition-all focus-within:ring-2 focus-within:ring-indigo-500/50 focus-within:ring-offset-1 dark:focus-within:ring-offset-[#131b2e] ${
                 unavailable ? 'cursor-wait opacity-50' : 'cursor-pointer'
               } ${
                 selected
-                  ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 shadow-studio-sm'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-white dark:hover:bg-slate-800/80'
+                  ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/55 dark:bg-indigo-950/40 ring-1 ring-indigo-500/25 shadow-studio-sm'
+                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/70 dark:hover:bg-slate-800/60'
               }`}
             >
               <input
@@ -102,46 +110,51 @@ export default function RevealModeSelector({
                 onChange={() => onChangeMode?.(mode.id)}
                 aria-labelledby={`${name}-${mode.id}-title`}
                 aria-describedby={`${name}-${mode.id}-description`}
-                className="mt-1 h-4 w-4 shrink-0 accent-indigo-600 dark:accent-indigo-400"
+                className="absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-wait"
               />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-start gap-1.5">
-                  <ModeIcon
-                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                      selected ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400 dark:text-slate-500'
-                    }`}
-                  />
-                  <span className="min-w-0 flex items-center gap-1.5 flex-wrap">
-                    <span
-                      id={`${name}-${mode.id}-title`}
-                      className={`text-sm font-semibold leading-tight ${
-                        selected ? 'text-indigo-950 dark:text-indigo-100' : 'text-slate-900 dark:text-slate-100'
-                      }`}
-                    >
-                      {mode.title}
-                    </span>
-                    {mode.badge && (
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200">
-                        {mode.badge}
-                      </span>
-                    )}
-                  </span>
-                </span>
+              <span className="flex items-center justify-between gap-2 mb-3">
                 <span
-                  className={`inline-block mt-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-tight ${
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                     selected
-                      ? 'bg-indigo-100/90 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200'
-                      : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      ? 'bg-indigo-600 dark:bg-indigo-500 text-white shadow-sm'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 group-hover:bg-slate-200/70 dark:group-hover:bg-slate-700/80'
                   }`}
                 >
-                  {mode.scenario}
+                  <ModeIcon className="w-4 h-4" />
                 </span>
                 <span
-                  id={`${name}-${mode.id}-description`}
-                  className="block mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400"
+                  aria-hidden="true"
+                  className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                    selected
+                      ? 'bg-indigo-600 dark:bg-indigo-500 text-white scale-100'
+                      : 'border-2 border-slate-300 dark:border-slate-600 bg-transparent group-hover:border-slate-400 dark:group-hover:border-slate-500'
+                  }`}
                 >
-                  {mode.description}
+                  {selected && <CheckIcon className="w-3 h-3" />}
                 </span>
+              </span>
+
+              <span className="flex items-center gap-1.5 flex-wrap">
+                <span
+                  id={`${name}-${mode.id}-title`}
+                  className={`text-sm font-semibold leading-snug ${
+                    selected ? 'text-indigo-950 dark:text-white' : 'text-slate-900 dark:text-slate-100'
+                  }`}
+                >
+                  {mode.title}
+                </span>
+                {mode.badge && (
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-100/90 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200">
+                    {mode.badge}
+                  </span>
+                )}
+              </span>
+
+              <span
+                id={`${name}-${mode.id}-description`}
+                className="block mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400"
+              >
+                {mode.description}
               </span>
             </label>
           );
@@ -149,7 +162,7 @@ export default function RevealModeSelector({
       </div>
 
       {/* Inline Party Scheduler when 'scheduled' is selected */}
-      {!unavailable && revealMode === 'scheduled' && (
+      {!unavailable && revealMode === 'scheduled' && !hideScheduleEditor && (
         <div className="mt-3.5 rounded-2xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/40 dark:bg-indigo-950/35 p-4 space-y-3.5 overflow-hidden animate-fade-in">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
@@ -235,40 +248,34 @@ export default function RevealModeSelector({
         </div>
       )}
 
-      <div aria-live="polite" className="min-h-6 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
-        {loading ? (
-          'Loading your choice…'
-        ) : loadError ? (
-          <span>
-            Your saved choice couldn’t load.{' '}
-            <button
-              type="button"
-              onClick={onReload}
-              className="text-indigo-600 dark:text-indigo-400 font-semibold underline underline-offset-2 py-1"
-            >
-              Load again
-            </button>
-          </span>
-        ) : saveStatus === 'error' ? (
-          <span className="text-rose-600 dark:text-rose-400 font-medium">
-            Your changes haven’t saved.{' '}
-            <button
-              type="button"
-              onClick={onRetry}
-              title={saveError || undefined}
-              className="underline underline-offset-2 py-1"
-            >
-              Try saving again
-            </button>
-          </span>
-        ) : saveStatus === 'pending' ? (
-          'Saving…'
-        ) : saveStatus === 'saved' ? (
-          'Saved automatically'
-        ) : (
-          'Your choice saves automatically.'
-        )}
-      </div>
+      {(loadError || saveStatus === 'error') && (
+        <div aria-live="polite" className="pt-2.5 text-xs">
+          {loadError ? (
+            <span className="text-slate-600 dark:text-slate-300">
+              Your saved choice couldn’t load.{' '}
+              <button
+                type="button"
+                onClick={onReload}
+                className="text-indigo-600 dark:text-indigo-400 font-semibold underline underline-offset-2 py-1"
+              >
+                Load again
+              </button>
+            </span>
+          ) : (
+            <span className="text-rose-600 dark:text-rose-400 font-medium">
+              Your changes haven’t saved.{' '}
+              <button
+                type="button"
+                onClick={onRetry}
+                title={saveError || undefined}
+                className="underline underline-offset-2 py-1"
+              >
+                Try saving again
+              </button>
+            </span>
+          )}
+        </div>
+      )}
     </fieldset>
   );
 }

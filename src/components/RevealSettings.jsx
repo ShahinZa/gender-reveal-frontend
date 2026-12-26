@@ -38,6 +38,9 @@ const RevealSettings = forwardRef(function RevealSettings(
     hideBabyCount = false,
     defaultModeOnNew = null,
     revealCode,
+    embedded = false,
+    alwaysExpanded = false,
+    headerActions = null,
     onStateChange,
   },
   ref
@@ -106,6 +109,11 @@ const RevealSettings = forwardRef(function RevealSettings(
       babyCount: preferences.babyCount || 1,
       hideMultiplesBeforeReveal: preferences.hideMultiplesBeforeReveal ?? null,
       revealStyle: preferences.revealStyle || 'balloons',
+      theme: preferences.theme || 'classic',
+      countdownDuration: preferences.countdownDuration || 5,
+      soundEnabled: preferences.soundEnabled !== false,
+      boyEmoji: preferences.boyEmoji || '👦',
+      girlEmoji: preferences.girlEmoji || '👧',
       loading,
       loadError,
       saveStatus,
@@ -120,6 +128,11 @@ const RevealSettings = forwardRef(function RevealSettings(
     preferences.babyCount,
     preferences.hideMultiplesBeforeReveal,
     preferences.revealStyle,
+    preferences.theme,
+    preferences.countdownDuration,
+    preferences.soundEnabled,
+    preferences.boyEmoji,
+    preferences.girlEmoji,
     loading,
     loadError,
     saveStatus,
@@ -417,54 +430,84 @@ const RevealSettings = forwardRef(function RevealSettings(
   }
 
   const babyCountDisabled = isGenderSet && !canEditBabyCount;
+  const expanded = alwaysExpanded || isExpanded;
 
   return (
-    <div id="reveal-settings" className="studio-card overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setIsExpanded(!isExpanded)}
-        aria-expanded={isExpanded}
-        aria-controls="reveal-settings-content"
-        className="w-full flex items-center justify-between p-5 sm:p-6 hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors text-left"
-      >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-100 dark:border-indigo-800/70 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+    <div id="reveal-settings" className={embedded ? '' : 'studio-card overflow-hidden'}>
+      {alwaysExpanded ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 sm:px-6 sm:py-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-slate-900 dark:text-white font-bold text-base">Customize The Big Reveal</h2>
+                {saving && <div className="w-3.5 h-3.5 border-2 border-slate-200 dark:border-slate-700 border-t-indigo-600 dark:border-t-indigo-400 rounded-full animate-spin" />}
+                {saveStatus === 'saved' && (
+                  <span className="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800/80 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">
+                    Saved
+                  </span>
+                )}
+                {saveStatus === 'error' && (
+                  <span className="text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800/80 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">
+                    Error
+                  </span>
+                )}
+              </div>
+              <p className="text-slate-500 dark:text-slate-400 text-xs mt-0.5">
+                {hideBabyCount
+                  ? 'Animation style, theme, voting, music, and emojis. Saves automatically.'
+                  : 'Animation style, theme, twins/triplets, voting, music, and emojis. Saves automatically.'}
+              </p>
+            </div>
+          </div>
+          {headerActions && <div className="flex items-center gap-2 shrink-0">{headerActions}</div>}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setIsExpanded(!isExpanded)}
+          aria-expanded={isExpanded}
+          aria-controls="reveal-settings-content"
+          className="w-full flex items-center justify-between gap-3 px-5 py-4 sm:px-6 sm:py-5 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors text-left"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-100 dark:border-indigo-800/70 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-slate-900 dark:text-white font-bold text-base">Customize The Big Reveal</h3>
+              <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
+                {hideBabyCount
+                  ? 'Animation style, theme, voting, music, and emojis.'
+                  : 'Animation style, theme, twins/triplets, voting, music, and emojis.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {saving && <div className="w-4 h-4 border-2 border-slate-200 dark:border-slate-700 border-t-indigo-600 dark:border-t-indigo-400 rounded-full animate-spin" />}
+            {saveStatus === 'saved' && (
+              <span className="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800/80 px-2.5 py-0.5 rounded-full text-xs font-semibold">
+                Saved
+              </span>
+            )}
+            {saveStatus === 'error' && (
+              <span className="text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800/80 px-2.5 py-0.5 rounded-full text-xs font-semibold">
+                Error
+              </span>
+            )}
+            <svg
+              className={`w-5 h-5 text-slate-400 dark:text-slate-500 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
             </svg>
           </div>
-          <div className="min-w-0">
-            <h3 className="text-slate-900 dark:text-white font-bold text-base">Customize The Big Reveal</h3>
-            <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
-              {hideBabyCount
-                ? 'Animation style, theme, voting, music, and emojis.'
-                : 'Animation style, theme, twins/triplets, voting, music, and emojis.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 shrink-0">
-          {saving && <div className="w-4 h-4 border-2 border-slate-200 dark:border-slate-700 border-t-indigo-600 dark:border-t-indigo-400 rounded-full animate-spin" />}
-          {saveStatus === 'saved' && (
-            <span className="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800/80 px-2.5 py-0.5 rounded-full text-xs font-semibold">
-              Saved
-            </span>
-          )}
-          {saveStatus === 'error' && (
-            <span className="text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800/80 px-2.5 py-0.5 rounded-full text-xs font-semibold">
-              Error
-            </span>
-          )}
-          <svg
-            className={`w-5 h-5 text-slate-400 dark:text-slate-500 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-      </button>
+        </button>
+      )}
 
       {saveError && (
         <div role="alert" className="px-6 pb-4 text-sm text-rose-700 dark:text-rose-200 bg-rose-50/60 dark:bg-rose-950/50 border-t border-rose-100 dark:border-rose-900 pt-3">
@@ -480,7 +523,7 @@ const RevealSettings = forwardRef(function RevealSettings(
         </p>
       )}
 
-      {isExpanded && (
+      {expanded && (
         <div id="reveal-settings-content" className="px-5 sm:px-6 pb-6 space-y-6 border-t border-slate-100 dark:border-slate-800 pt-5">
           {/* Reveal Animation Style */}
           <div>
