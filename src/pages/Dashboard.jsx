@@ -9,6 +9,7 @@ import BrandLogo from '../components/BrandLogo';
 import AccountMenu from '../components/AccountMenu';
 import ThemeToggle from '../components/ThemeToggle';
 import Footer from '../components/Footer';
+import FeedbackDialog from '../components/FeedbackDialog';
 import {
   CalendarIcon,
   ShieldLockIcon,
@@ -26,6 +27,7 @@ import {
   ShieldCheckIcon,
   ReplayIcon,
   RevealStyleIcon,
+  FeedbackIcon,
 } from '../components/Icons';
 import authService from '../api/authService';
 import genderService from '../api/genderService';
@@ -84,6 +86,7 @@ function Dashboard() {
   const [copying, setCopying] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [showQR, setShowQR] = useState(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [statusError, setStatusError] = useState('');
   const signingOutRef = useRef(false);
@@ -445,10 +448,21 @@ function Dashboard() {
           </button>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setFeedbackOpen(true)}
+              title="Send feedback"
+              className="hidden min-[360px]:inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-full text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition-colors"
+            >
+              <FeedbackIcon className="w-4 h-4 shrink-0" />
+              <span className="sr-only sm:not-sr-only">Feedback</span>
+            </button>
             <ThemeToggle />
             <AccountMenu
               user={user}
               status={status}
+              onOpenFeedback={() => setFeedbackOpen(true)}
+              onOpenFeedbackInbox={user?.isAdmin ? () => navigate('/admin/feedback') : undefined}
               onSignOut={async () => {
                 signingOutRef.current = true;
                 await logout(false);
@@ -1813,7 +1827,45 @@ function Dashboard() {
             </section>
           );
         })()}
+
+        {/* Quiet Google-style Feedback Strip (non-intrusive, always easy to find) */}
+        <section
+          aria-label="Share feedback"
+          className="rounded-2xl border border-slate-200/80 dark:border-slate-800/90 bg-white/70 dark:bg-[#131b2e]/60 px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+              <FeedbackIcon className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+                Have an idea or feedback to share?
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                Tell us what worked well or what would make your reveal even better.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedbackOpen(true)}
+            className="self-start sm:self-center shrink-0 px-4 py-2 rounded-full text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-500/70 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors"
+          >
+            Share feedback
+          </button>
+        </section>
       </main>
+
+      <FeedbackDialog
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        userEmail={user?.email}
+        context={{
+          page: 'dashboard',
+          activeTab: resolvedTab,
+          revealStatus: status?.isRevealed ? 'revealed' : status?.isSet ? 'ready' : 'setup',
+        }}
+      />
 
       {/* Portaled QR Code Dialog */}
       {showQR &&

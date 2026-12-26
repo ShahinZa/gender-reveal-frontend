@@ -814,3 +814,109 @@ test('sign-in locks account for 30 minutes after 3 wrong password attempts with 
   await expect(page.getByRole('button', { name: /Try again in/ })).toBeDisabled();
   await reviewScreenshot(page, 'auth-lockout');
 });
+
+test('dashboard feedback dialog is clean, non-intrusive, works with retry, and feeds the private owner inbox', async ({ page, browser, request }) => {
+  const host = await create(request);
+  const tag = crypto.randomUUID().slice(0, 8);
+  const ideaText = `Add printable invite cards (${tag})`;
+  const anonText = `Super smooth setup flow (${tag})`;
+
+  await login(page, host);
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Your Gender Reveal' })).toBeVisible();
+  await noOverflow(page);
+
+  // Regular host never sees Feedback Inbox in AccountMenu and cannot access /admin/feedback
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Feedback Inbox' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Open feedback dialog via quiet bottom strip
+  await page.getByRole('button', { name: 'Share feedback', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send feedback' });
+  await expect(dialog).toBeVisible();
+  await reviewScreenshot(page, 'feedback-dialog');
+
+  // Select topic, rating, type feedback; test error recovery preserves user text
+  await dialog.getByRole('button', { name: 'Share an idea' }).click();
+  await dialog.getByLabel('Your message').fill(ideaText);
+  await dialog.getByRole('button', { name: 'Rate 5 out of 5' }).click();
+
+  await page.route('**/api/feedback', route =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Temporary hiccup"}' })
+      : route.continue()
+  );
+  await dialog.getByRole('button', { name: 'Send feedback', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Temporary hiccup');
+  await expect(dialog.getByLabel('Your message')).toHaveValue(ideaText);
+  await page.unroute('**/api/feedback');
+
+  // Retry succeeds cleanly and shows warm confirmation state
+  await dialog.getByRole('button', { name: 'Send feedback', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Thank you for your feedback' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Reopen via header button -> form is reset; send an anonymous note (unchecked email)
+  await page.getByRole('button', { name: 'Feedback', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Your message')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'My experience' }).click();
+  await dialog.getByLabel('Your message').fill(anonText);
+  await dialog.getByRole('checkbox').uncheck();
+  await dialog.getByRole('button', { name: 'Send feedback', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Thank you for your feedback' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+
+  // Regular host visiting /admin/feedback is redirected safely back to /dashboard
+  await page.goto('/admin/feedback');
+  await expect(page).toHaveURL(/\/dashboard/);
+
+  // Sign in as owner (ADMIN_EMAILS=admin@example.test in local-server.js)
+  let adminAuth = await request.post(`${api}/api/auth/register`, {
+    data: { email: 'admin@example.test', password },
+  });
+  if (adminAuth.status() === 409) {
+    adminAuth = await request.post(`${api}/api/auth/login`, {
+      data: { email: 'admin@example.test', password },
+    });
+  }
+  expect(adminAuth.ok()).toBeTruthy();
+  const adminData = await adminAuth.json();
+
+  const adminContext = await browser.newContext({ viewport: page.viewportSize() || undefined });
+  const adminPage = await adminContext.newPage();
+  const adminErrors = [];
+  adminPage.on('pageerror', error => adminErrors.push(error.message));
+  try {
+    await login(adminPage, adminData);
+    await adminPage.goto('/dashboard');
+    await adminPage.getByRole('button', { name: 'Account menu' }).click();
+    await adminPage.getByRole('menuitem', { name: 'Feedback Inbox' }).click();
+    await expect(adminPage).toHaveURL(/\/admin\/feedback/);
+    await expect(adminPage.getByRole('heading', { name: 'Feedback Inbox' })).toBeVisible();
+
+    const ideaCard = adminPage.locator('article', { hasText: ideaText });
+    const anonCard = adminPage.locator('article', { hasText: anonText });
+    await expect(ideaCard).toBeVisible();
+    await expect(ideaCard).toContainText(host.email);
+    await expect(anonCard).toBeVisible();
+    await expect(anonCard).toContainText('Anonymous · no reply requested');
+    await reviewScreenshot(adminPage, 'feedback-inbox');
+
+    // Mark reviewed & clean up test entries
+    await ideaCard.getByRole('button', { name: 'Mark reviewed' }).click();
+    await expect(ideaCard).toContainText('Reviewed');
+    await ideaCard.getByRole('button', { name: 'Delete feedback' }).click();
+    await ideaCard.getByRole('button', { name: 'Confirm delete' }).click();
+    await expect(ideaCard).toHaveCount(0);
+    await anonCard.getByRole('button', { name: 'Delete feedback' }).click();
+    await anonCard.getByRole('button', { name: 'Confirm delete' }).click();
+    await expect(anonCard).toHaveCount(0);
+    await noOverflow(adminPage);
+    expect(adminErrors).toEqual([]);
+  } finally {
+    await adminContext.close();
+  }
+});

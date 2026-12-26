@@ -31,6 +31,7 @@ const RevealPage = lazyWithRetry(() => import('./pages/RevealPage'));
 const PrivacyPolicy = lazyWithRetry(() => import('./pages/PrivacyPolicy'));
 const About = lazyWithRetry(() => import('./pages/About'));
 const Disclaimer = lazyWithRetry(() => import('./pages/Disclaimer'));
+const FeedbackInbox = lazyWithRetry(() => import('./pages/FeedbackInbox'));
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -107,6 +108,7 @@ function App() {
                 <Route path="/" element={<Home />} />
                 <Route path="/auth" element={<AuthPage />} />
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/admin/feedback" element={<FeedbackInbox />} />
                 <Route path="/secret/:code" element={<DoctorPage />} />
                 <Route path="/reveal/:code" element={<RevealPage />} />
                 <Route path="/privacy" element={<PrivacyPolicy />} />

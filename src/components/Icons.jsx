@@ -237,6 +237,51 @@ export const TrashIcon = ({ className = 'w-4 h-4' }) => (
   </svg>
 );
 
+export const FeedbackIcon = ({ className = 'w-4 h-4' }) => (
+  <svg {...base(className)}>
+    <path d="M21 11.5a8.5 8.5 0 01-8.5 8.5c-1.45 0-2.82-.36-4.02-1L3 20.5l1.55-4.88A8.46 8.46 0 014 11.5a8.5 8.5 0 1117 0z" />
+    <path d="M12 8.2v3.6" />
+    <circle cx="12" cy="14.7" r="0.85" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const LightbulbIcon = ({ className = 'w-4 h-4' }) => (
+  <svg {...base(className)}>
+    <path d="M9 18h6M10 21h4" />
+    <path d="M12 3a6 6 0 00-3.75 10.68c.67.55 1.15 1.35 1.25 2.32h5c.1-.97.58-1.77 1.25-2.32A6 6 0 0012 3z" />
+  </svg>
+);
+
+export const StarIcon = ({ filled = false, className = 'w-5 h-5' }) => (
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    fill={filled ? 'currentColor' : 'none'}
+    stroke="currentColor"
+    strokeWidth={1.85}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 3.3l2.68 5.43 6 .87-4.34 4.23 1.02 5.97L12 16.98 6.64 19.8l1.02-5.97L3.32 9.6l6-.87L12 3.3z" />
+  </svg>
+);
+
+export const InboxIcon = ({ className = 'w-4 h-4' }) => (
+  <svg {...base(className)}>
+    <path d="M4 13V6a2 2 0 012-2h12a2 2 0 012 2v7" />
+    <path d="M3 13h5l1.5 2.5h5L16 13h5v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5z" />
+  </svg>
+);
+
+export const ArchiveIcon = ({ className = 'w-4 h-4' }) => (
+  <svg {...base(className)}>
+    <rect x="3" y="4" width="18" height="4" rx="1.5" />
+    <path d="M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8" />
+    <path d="M10 12h4" />
+  </svg>
+);
+
 export const VolumeOnIcon = ({ className = 'w-4 h-4' }) => (
   <svg {...base(className)}>
     <path d="M11 5L6 9H2v6h4l5 4V5z" />

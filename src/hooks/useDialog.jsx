@@ -5,8 +5,9 @@ export default function useDialog(ref, active, onClose) {
     const previous = document.activeElement;
     const oldOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const focusable = () => [...ref.current.querySelectorAll('button:not(:disabled), a[href], input, [tabindex="0"]')];
-    focusable()[0]?.focus();
+    const focusable = () => [...ref.current.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]')];
+    const preferred = ref.current.querySelector('[data-autofocus]:not(:disabled)');
+    (preferred || focusable()[0])?.focus();
     const keydown = event => {
       if (event.key === 'Escape') { event.preventDefault(); onClose(); }
       if (event.key === 'Tab') {
