@@ -25,6 +25,9 @@ const Footer = () => {
           <Link to="/disclaimer" className="hover:text-slate-900 dark:hover:text-white transition-colors">
             Terms
           </Link>
+          <Link to="/mcp" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+            MCP
+          </Link>
           <a
             href="https://buymeacoffee.com/babyreveal.party"
             target="_blank"
