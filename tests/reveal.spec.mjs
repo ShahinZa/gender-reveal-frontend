@@ -920,3 +920,27 @@ test('dashboard feedback dialog is clean, non-intrusive, works with retry, and f
     await adminContext.close();
   }
 });
+
+test('footer MCP link opens clean spoiler-safe MCP page with copyable endpoint and config', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  await page.goto('/');
+  await page.locator('footer').getByRole('link', { name: 'MCP', exact: true }).click();
+  await expect(page).toHaveURL(/\/mcp$/);
+  await expect(page.getByRole('heading', { name: 'MCP Server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Endpoint & Config' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Auth & Spoiler Safety' })).toBeVisible();
+  await expect(page.getByText('Available Tools')).toHaveCount(0);
+  await expect(page.locator('main')).toContainText('/mcp');
+  await expect(page.locator('main')).toContainText('mcpServers');
+
+  await page.getByRole('button', { name: 'Copy MCP endpoint URL' }).click();
+  await expect(page.getByRole('button', { name: 'Copy MCP endpoint URL' })).toContainText('Copied');
+
+  await page.getByRole('button', { name: 'Copy MCP JSON configuration' }).click();
+  await expect(page.getByRole('button', { name: 'Copy MCP JSON configuration' })).toContainText('Copied');
+
+  await noOverflow(page);
+  expect(errors).toEqual([]);
+});
